@@ -1,0 +1,118 @@
+# Full stack: Caddy -> web (Next.js) + api (Fastify) + worker (pg-boss), backed by PostgreSQL.
+# Configure with a .env file next to this one (see .env.example).
+
+name: photos
+
+x-api-image: &api-image
+  image: ${IMAGE_PREFIX:-photos}-api:${IMAGE_TAG:-local}
+  build:
+    context: .
+    target: api
+    args:
+      APP_VERSION: ${IMAGE_TAG:-local}
+
+x-api-env: &api-env
+  # Defaults to the bundled Postgres. Set DATABASE_URL to use an external one instead
+  # (and drop "db" from COMPOSE_PROFILES).
+  DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-photos}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-photos}}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+x-app-volumes:
+  &app-volumes # Originals are mounted read-only: the app must never be able to modify them (ADR-0002, D2.1).
+  - ${PHOTOS_DIR:?set PHOTOS_DIR in .env to the folder holding your photos}:/photos:ro
+  - appdata:/data
+
+x-depends-on-db: &depends-on-db
+  db:
+    condition: service_healthy
+    required: false # absent when using an external database
+
+services:
+  db:
+    image: postgres:18
+    profiles: [db]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-photos}
+      # Postgres refuses to initialise without a password; the app services require it too.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-photos}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *api-image
+    command: ['node', 'dist/migrate.js']
+    environment: *api-env
+    restart: 'no'
+    depends_on: *depends-on-db
+
+  api:
+    <<: *api-image
+    restart: unless-stopped
+    environment: *api-env
+    volumes: *app-volumes
+    depends_on:
+      <<: *depends-on-db
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/api/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  worker:
+    <<: *api-image
+    command: ['node', '--enable-source-maps', 'dist/worker.js']
+    restart: unless-stopped
+    environment: *api-env
+    volumes: *app-volumes
+    depends_on:
+      <<: *depends-on-db
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: ${IMAGE_PREFIX:-photos}-web:${IMAGE_TAG:-local}
+    build:
+      context: .
+      target: web
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_URL: http://api:3001
+    depends_on:
+      api:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - '${HTTP_PORT:-8080}:80'
+      - '${HTTPS_PORT:-8443}:443'
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - api
+
+volumes:
+  pgdata:
+  appdata:
+  caddy_data:
+  caddy_config:

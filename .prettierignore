@@ -1,0 +1,6 @@
+pnpm-lock.yaml
+packages/api-client/src/openapi.d.ts
+apps/api/drizzle/meta/
+.next/
+dist/
+docs/

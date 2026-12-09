@@ -1,0 +1,19 @@
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildApp } from '../src/app.ts';
+
+// Builds the app with stub dependencies (no DB needed) and writes the OpenAPI spec that the
+// typed client in packages/api-client is generated from.
+const here = path.dirname(fileURLToPath(import.meta.url));
+const out = path.resolve(here, '../../../packages/api-client/openapi.json');
+
+const unused = () => Promise.reject(new Error('not available during export'));
+const app = await buildApp({
+  config: { APP_VERSION: 'dev', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' },
+  checks: { database: unused, workerHeartbeat: unused, pathAccess: unused },
+});
+await app.ready();
+await writeFile(out, JSON.stringify(app.swagger(), null, 2) + '\n');
+await app.close();
+console.log(`OpenAPI spec written to ${out}`);

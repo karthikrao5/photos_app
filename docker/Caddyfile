@@ -1,0 +1,19 @@
+{
+	admin off
+}
+
+# SITE_ADDRESS defaults to plain HTTP on :80. Set it to a hostname (e.g. photos.example.com)
+# for automatic HTTPS, or keep :80 behind another proxy / on a LAN.
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	# Backend: every API route lives under /api, so no path rewriting is needed.
+	handle /api/* {
+		reverse_proxy api:3001
+	}
+
+	# Everything else, including future public share pages under /s/ (ADR-0006, D6.2).
+	handle {
+		reverse_proxy web:3000
+	}
+}

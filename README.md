@@ -1,0 +1,60 @@
+# Photos
+
+A self-hosted app for curating a personal photo archive. Originals are indexed in place and never modified. Curated metadata lives in PostgreSQL. Product decisions are in [`docs/adr/`](docs/adr/README.md).
+
+## Layout
+
+```
+apps/api              Fastify API, the pg-boss worker and the migration runner (one image, three commands)
+apps/web              Next.js app (owner UI; future public share pages under /s/)
+packages/shared       Zod schemas shared by the API and the OpenAPI spec
+packages/api-client   Typed fetch client generated from the API's OpenAPI spec
+docker/Caddyfile      Reverse proxy: /api/* -> api, everything else -> web
+```
+
+## Run with Docker Compose
+
+```sh
+cp .env.example .env     # set PHOTOS_DIR and POSTGRES_PASSWORD
+docker compose up -d --build
+```
+
+Open http://localhost:8080 for the status page and http://localhost:8080/api/docs for the API docs.
+
+| Service   | Image         | Role                                                  |
+| --------- | ------------- | ----------------------------------------------------- |
+| `caddy`   | `caddy:2`     | Single entry point, optional automatic HTTPS          |
+| `web`     | `photos-web`  | Next.js standalone server                             |
+| `api`     | `photos-api`  | HTTP API (`node dist/server.js`)                      |
+| `worker`  | `photos-api`  | Background jobs (`node dist/worker.js`)               |
+| `migrate` | `photos-api`  | One-shot schema migration; api and worker wait for it |
+| `db`      | `postgres:18` | Bundled database (profile `db`)                       |
+
+- **Originals** are bind-mounted read-only at `/photos` (ADR-0002, D2.1). The status page warns if the mount is writable or unreachable. Files must be readable by uid 1000.
+- **Generated data** (thumbnails, previews) goes in the `appdata` volume at `/data`, which is safe to delete (ADR-0007, D7.2).
+- **External Postgres:** remove `db` from `COMPOSE_PROFILES` and set `DATABASE_URL`.
+- **Deploying the backend separately:** the `photos-api` image needs only `DATABASE_URL`, a read-only `/photos` mount and a writable `/data`. Run `dist/migrate.js` once per release (a k8s Job or init container), then any number of `api` and `worker` replicas. Route `/api/*` to the API (port 3001) and everything else to `web` (port 3000), with `API_INTERNAL_URL` pointing at the API.
+- **Probes:** `GET /api/health` (liveness) and `GET /api/ready` (database reachable). `GET /api/status` reports everything shown on the status page.
+
+## Development
+
+Requires Node 24 and pnpm (`corepack enable pnpm`), plus Docker for Postgres.
+
+```sh
+pnpm install
+pnpm db:up          # Postgres on localhost:5432 (compose project "photos-dev")
+pnpm db:migrate
+pnpm dev            # api :3001, worker, web :3000 (web proxies /api to the api)
+```
+
+Dev settings live in `apps/api/.env.development`. Override them in `apps/api/.env.local`.
+
+| Command                        | What it does                                                     |
+| ------------------------------ | ---------------------------------------------------------------- |
+| `pnpm typecheck` / `pnpm test` | Typecheck all packages / run tests                               |
+| `pnpm build`                   | Production builds                                                |
+| `pnpm db:generate`             | Generate a SQL migration from `apps/api/src/db/schema.ts`        |
+| `pnpm gen:api`                 | Re-export the OpenAPI spec and regenerate `@photos/api-client`   |
+| `pnpm db:down`                 | Stop and remove the dev database container (data volume is kept) |
+
+After changing an API route or schema, run `pnpm gen:api` and commit the regenerated client.

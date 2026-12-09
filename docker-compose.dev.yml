@@ -1,0 +1,7 @@
+# Local development: only Postgres runs in Docker, published on localhost:5432.
+# The API, worker and web app run on the host with `pnpm dev`.
+#   pnpm db:up / pnpm db:down
+services:
+  db:
+    ports:
+      - '127.0.0.1:${DEV_DB_PORT:-5432}:5432'
