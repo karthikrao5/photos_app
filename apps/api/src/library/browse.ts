@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 import type { CuratedValues, GridItem, ItemDetail, TimelineIndex } from '@photos/shared';
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import {
   derivatives,
@@ -328,14 +328,17 @@ export function createBrowseApi(
     },
 
     async counts() {
+      // Separate counts, each answered by its own partial index (schema.ts), not one full scan.
+      const n = (where: SQL) => sql<number>`(select count(*)::int from items where ${where})`;
       const [r] = await db
-        .select({
-          inbox: sql<number>`count(*) filter (where ${listWhere({ view: 'inbox' })})::int`,
-          trash: sql<number>`count(*) filter (where ${listWhere({ view: 'trash' })})::int`,
-          rejected: sql<number>`count(*) filter (where ${items.rejected} and ${items.trashedAt} is null)::int`,
-          missing: sql<number>`count(*) filter (where ${items.missing})::int`,
-        })
-        .from(items);
+        .execute<{ inbox: number; trash: number; rejected: number; missing: number }>(
+          sql`
+        select ${n(listWhere({ view: 'inbox' }))} as inbox,
+          ${n(listWhere({ view: 'trash' }))} as trash,
+          ${n(sql`${items.rejected} and ${items.trashedAt} is null`)} as rejected,
+          ${n(sql`${items.missing}`)} as missing`,
+        )
+        .then((x) => x.rows);
       return r ?? { inbox: 0, trash: 0, rejected: 0, missing: 0 };
     },
 

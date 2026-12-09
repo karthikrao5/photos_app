@@ -50,4 +50,8 @@ docker compose run --rm --no-deps worker pg_restore --list /backups/<file> | hea
 
 ## Tested
 
-`pnpm test:db` restores a fresh backup onto a new database and compares table contents. `scripts/smoke.sh` checks backups end to end in the Docker stack.
+- `pnpm test:db` restores a fresh backup onto a new database and compares table contents.
+- `scripts/smoke.sh` checks backups end to end in the Docker stack.
+- `scripts/restore-drill.sh` runs this page for real: it curates a sample (titles, tags, people, an album, trash, reject, history, an invite), backs up, destroys the stack and its volumes, and follows the steps above on a fresh one. It then checks that curated data, albums, history, invites and settings match, that the old password, undo and the invite still work, and that thumbnails rebuild after a scan without anything returning to the Inbox.
+
+Thumbnails and previews are rebuilt rather than restored: backups leave out the record of generated images, and the restore command clears any it finds, so the first scan regenerates them all.

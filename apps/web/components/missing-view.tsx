@@ -191,7 +191,10 @@ export function MissingView() {
               body: { selection: pending.selection, expectedCount: pending.count },
             });
             setPending(null);
-            if (error || !res) return toast({ message: errorMessage(error), tone: 'error' });
+            if (error || !res) {
+              toast({ message: errorMessage(error), tone: 'error' });
+              return;
+            }
             toast({
               message: `Forgot ${res.forgotten.toLocaleString()} missing item${res.forgotten === 1 ? '' : 's'}`,
             });

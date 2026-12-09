@@ -163,3 +163,12 @@ export async function restoreBackup(
   if (!info.isFile() || info.size === 0) throw new Error(`Not a backup file: ${file}`);
   await pgRestore(config.DATABASE_URL, config.PG_BIN_DIR, createReadStream(file));
 }
+
+/**
+ * After a restore, forget generated images: their files aren't in the backup (D7.2), so rows
+ * saying "ready" would point at nothing on a fresh install. The next scan regenerates them.
+ * (Backups leave this table out; this covers any that include it.)
+ */
+export async function forgetGeneratedImages(db: Db): Promise<void> {
+  await db.execute(sql`delete from derivatives`);
+}

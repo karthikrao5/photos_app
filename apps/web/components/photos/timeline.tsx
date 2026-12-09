@@ -4,6 +4,7 @@ import type { TimelineIndex } from '@photos/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ScanPanel } from '@/components/scan-panel';
 import { useShowRejected } from '@/components/prefs';
 import { useLibraryVersion } from '@/components/toasts';
 import { api } from '@/lib/browser-api';
@@ -115,9 +116,14 @@ export function Timeline() {
           onKeyDown={grid.onKeyDown}
         >
           {index.data && index.data.total === 0 && (
-            <p className="page-message muted">
-              No photos yet. Run a scan from the <a href="/status">Status</a> page.
-            </p>
+            <div className="empty-library" data-testid="empty-library">
+              <h2>No photos yet</h2>
+              <p className="muted">
+                Scan your photos folder to build the library. Your originals are only read, never
+                changed. Photos appear here as the scan finds them.
+              </p>
+              <ScanPanel />
+            </div>
           )}
           {layout && (
             <div className="timeline-canvas" style={{ height: layout.height }}>

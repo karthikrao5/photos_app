@@ -1,6 +1,7 @@
 'use client';
 
 import { type KeyboardEvent, type MouseEvent, useCallback, useState } from 'react';
+import { gridActionFor } from '@/lib/shortcuts';
 import * as sel from './selection';
 
 export type Direction = 'left' | 'right' | 'up' | 'down';
@@ -62,24 +63,21 @@ export function useGridSelection(opts: {
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'a') {
+      const action = gridActionFor(e);
+      if (action === 'selectAll') {
         e.preventDefault();
         setSelection(sel.all());
         return;
       }
-      if (e.key === 'Escape') {
+      if (action === 'clear') {
         setSelection(sel.EMPTY);
         return;
       }
-      if (total === 0) return;
-      const dirs: Record<string, Direction> = {
-        ArrowLeft: 'left',
-        ArrowRight: 'right',
-        ArrowUp: 'up',
-        ArrowDown: 'down',
-      };
-      const dir = dirs[e.key];
+      if (total === 0 || !action) return;
+      const dir: Direction | null =
+        action === 'left' || action === 'right' || action === 'up' || action === 'down'
+          ? action
+          : null;
       if (dir) {
         e.preventDefault();
         const from = focus ?? 0;
@@ -94,11 +92,11 @@ export function useGridSelection(opts: {
         return;
       }
       if (focus === null) return;
-      if (e.key === ' ') {
+      if (action === 'toggle') {
         e.preventDefault();
         const id = idAt(focus);
         if (id) setSelection((s) => sel.toggle(s, id));
-      } else if (e.key === 'Enter') {
+      } else if (action === 'open') {
         e.preventDefault();
         open(focus);
       }

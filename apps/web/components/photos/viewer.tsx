@@ -3,6 +3,7 @@
 import type { GridItem, ItemDetail } from '@photos/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { viewerActionFor } from '@/lib/shortcuts';
 import { api, originalUrl, previewUrl, thumbUrl } from '@/lib/browser-api';
 import { formatDay } from '@/lib/dates';
 import { DetailPanel, describeDate } from './detail-panel';
@@ -71,10 +72,11 @@ export function Viewer({
       ) {
         return;
       }
-      if (e.key === 'ArrowRight') step(1);
-      else if (e.key === 'ArrowLeft') step(-1);
-      else if (e.key === 'Escape') onClose();
-      else if (e.key === 'i') setInfo((v) => !v);
+      const action = viewerActionFor(e);
+      if (action === 'next') step(1);
+      else if (action === 'prev') step(-1);
+      else if (action === 'close') onClose();
+      else if (action === 'info') setInfo((v) => !v);
       else return;
       e.preventDefault();
     };

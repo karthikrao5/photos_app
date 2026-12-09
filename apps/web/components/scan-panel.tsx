@@ -3,7 +3,8 @@
 import { createApiClient, errorMessage } from '@photos/api-client';
 import type { LibraryStats, ScanRun } from '@photos/shared';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLibraryVersion } from '@/components/toasts';
 import { formatAgo } from '@/lib/format';
 
 const api = createApiClient('');
@@ -38,6 +39,15 @@ export function ScanPanel() {
     if (s.data) setScan(s.data.scan);
     if (st.data) setStats(st.data);
   }, []);
+
+  // Photos appear in the timeline as a scan finds them: reload it when the item count moves.
+  const { bump } = useLibraryVersion();
+  const seenItems = useRef<number | null>(null);
+  useEffect(() => {
+    if (!stats) return;
+    if (seenItems.current !== null && seenItems.current !== stats.items) bump();
+    seenItems.current = stats.items;
+  }, [stats, bump]);
 
   const active = scan !== null && ACTIVE.has(scan.status);
   const thumbsPending = (stats?.thumbnails.pending ?? 0) > 0;

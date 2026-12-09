@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# Restore drill (ADR-0007, D7.1): proves a backup brings everything back on a fresh install.
+#
+#   1. Start a stack, scan a fixture library, curate a sample (titles, tags, people, albums,
+#      trash, reject, history, a share invite).
+#   2. Back up, and fingerprint everything a backup must hold.
+#   3. Destroy the stack, including its volumes (database and generated images).
+#   4. Start a fresh stack on the same photos folder and restore, following
+#      docs/operations/restore.md step by step.
+#   5. Check the fingerprint matches, the old password and invite still work, and that
+#      thumbnails rebuild after a scan.
+#
+# Runs as compose project "photos-drill" on port 18180 (DRILL_PORT) and removes it when done.
+# Set DRILL_KEEP=1 to leave the restored stack running.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PROJECT=photos-drill
+PORT=${DRILL_PORT:-18180}
+BASE="http://localhost:$PORT"
+PASSWORD="drill password 123"
+WORK=$(mktemp -d)
+JAR="$WORK/cookies"
+mkdir -p "$WORK/photos" "$WORK/backups"
+chmod 0777 "$WORK/backups"
+cat >"$WORK/env" <<ENV
+PHOTOS_DIR=$WORK/photos
+BACKUPS_DIR=$WORK/backups
+COMPOSE_PROFILES=db
+POSTGRES_PASSWORD=drill
+HTTP_PORT=$PORT
+HTTPS_PORT=$((PORT + 363))
+IMAGE_TAG=drill
+SHARING_ENABLED=true
+ENV
+DC=(docker compose -p "$PROJECT" --env-file "$WORK/env")
+
+cleanup() {
+  if [[ "${DRILL_KEEP:-}" == 1 ]]; then
+    echo "Stack left running (project $PROJECT, $BASE). Work dir: $WORK"
+  else
+    "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+    rm -rf "$WORK"
+  fi
+}
+trap cleanup EXIT
+
+step() { printf '\n• %s\n' "$*"; }
+fail() {
+  printf '✗ %s\n' "$*" >&2
+  "${DC[@]}" logs --tail 40 api worker >&2 || true
+  exit 1
+}
+json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
+api() { curl -sS -b "$JAR" -c "$JAR" -H "origin: $BASE" "$@"; }
+# post <path> <json> [extra curl args]
+post() {
+  local url=$1 body=$2
+  shift 2
+  api -H 'content-type: application/json' -d "$body" "$@" "$BASE$url"
+}
+wait_for() {
+  local url=$1 expr=$2 timeout=${3:-60} body
+  for ((i = 0; i < timeout; i++)); do
+    body=$(api "$BASE$url" || true)
+    if [[ $(printf '%s' "$body" | json "bool($expr)" 2>/dev/null) == True ]]; then return 0; fi
+    sleep 1
+  done
+  fail "timed out waiting for $url: $expr (last: ${body:0:300})"
+}
+psql_db() { "${DC[@]}" exec -T db psql -U photos -d photos -Atq "$@"; }
+# Sign in with the original password. Few tries, slowly: login is rate-limited (D9.1).
+sign_in() {
+  local code
+  for _ in $(seq 1 5); do
+    code=$(post /api/auth/password/login "{\"password\":\"$PASSWORD\"}" -o "$WORK/login.json" -w '%{http_code}' || true)
+    [[ $code == 200 ]] && return 0
+    sleep 3
+  done
+  fail "could not sign in with the original password (HTTP $code: $(cat "$WORK/login.json" 2>/dev/null))"
+}
+
+# Everything a backup must bring back (ADR-0007): curated data by file path, tags, people,
+# albums in order, edit history, invites, and the owner password. Ids are compared too, since
+# history, albums and sessions refer to them.
+fingerprint() {
+  psql_db <<'SQL'
+select 'item', f.path, i.id, coalesce(i.title,''), coalesce(i.caption,''), i.favorite, i.rejected,
+  i.inbox, i.trashed_at is not null, coalesce(i.cur_date_precision::text,''),
+  coalesce(i.cur_local_time::text,''), coalesce(i.cur_place,''), coalesce(i.eff_local_date::text,'')
+from items i join files f on f.id = i.primary_file_id order by f.path;
+select 'tag', f.path, t.name from item_tags x join tags t on t.id = x.tag_id
+  join items i on i.id = x.item_id join files f on f.id = i.primary_file_id order by 2, 3;
+select 'person', f.path, p.name from item_people x join people p on p.id = x.person_id
+  join items i on i.id = x.item_id join files f on f.id = i.primary_file_id order by 2, 3;
+select 'album', a.id, a.title, coalesce(a.description,''), coalesce(a.cover_item_id::text,'') from albums a order by 2;
+select 'member', ai.album_id, ai.position, f.path from album_items ai
+  join items i on i.id = ai.item_id join files f on f.id = i.primary_file_id order by 2, 3;
+select 'op', o.seq, o.id, o.kind, o.summary, o.item_count, coalesce(o.undo_of::text,'') from edit_operations o order by o.seq;
+select 'changes', operation_id, count(*), md5(string_agg(item_id || field || coalesce(old::text,'') || coalesce(new::text,''), ',' order by id))
+  from edit_changes group by 2 order by 2;
+select 'invite', v.id, v.label, v.code_hash, coalesce(v.expires_at::text,''),
+  (select string_agg(album_id::text, ',' order by album_id) from invite_albums where invite_id = v.id)
+from invites v order by 2;
+select 'owner', password_hash is not null, md5(coalesce(password_hash,'')) from owner;
+select 'settings', key, value::text from settings order by 2;
+SQL
+}
+
+(cd apps/api && node --import tsx scripts/make-fixtures.ts "$WORK/photos" --bulk 40 >/dev/null)
+
+step "Starting the original stack"
+"${DC[@]}" up -d --build --wait >"$WORK/up.log" 2>&1 || { cat "$WORK/up.log"; fail "compose up failed"; }
+for _ in $(seq 1 15); do
+  code=$(post /api/auth/password/setup "{\"password\":\"$PASSWORD\"}" -o "$WORK/setup.json" -w '%{http_code}' || true)
+  [[ $code == 200 ]] && break
+  sleep 1
+done
+[[ $code == 200 ]] || fail "first-run setup failed (HTTP $code: $(cat "$WORK/setup.json"))"
+sign_in
+
+step "Scanning the fixture library"
+api -X POST "$BASE/api/scans" >/dev/null
+wait_for /api/scans/current "d['scan'] and d['scan']['status']=='completed'" 120
+wait_for /api/library/stats "d['thumbnails']['pending']==0" 300
+
+step "Curating a sample"
+ids=$(api "$BASE/api/lists/timeline?offset=0&limit=12" | json "' '.join(i['id'] for i in d['items'])")
+read -r -a id <<<"$ids"
+[[ ${#id[@]} -ge 12 ]] || fail "expected at least 12 items, got ${#id[@]}"
+q() { printf '"%s",' "$@" | sed 's/,$//'; }
+post /api/edits "{\"selection\":{\"ids\":[$(q "${id[@]:0:6}")]},\"addTags\":[\"beach\",\"summer\"],\"addPeople\":[\"Anna\"]}" >/dev/null
+post /api/edits "{\"selection\":{\"ids\":[\"${id[0]}\"]},\"set\":{\"title\":\"Drill title\",\"caption\":\"A caption\",\"favorite\":true,\"location\":{\"lat\":null,\"lon\":null,\"place\":\"Lisbon\"}}}" >/dev/null
+post /api/edits "{\"selection\":{\"ids\":[\"${id[1]}\"]},\"set\":{\"date\":{\"precision\":\"month\",\"year\":2019,\"month\":7}}}" >/dev/null
+post /api/edits "{\"selection\":{\"ids\":[\"${id[2]}\"]},\"set\":{\"rejected\":true}}" >/dev/null
+post /api/edits "{\"selection\":{\"ids\":[\"${id[3]}\"]},\"trash\":true}" >/dev/null
+post /api/edits "{\"selection\":{\"ids\":[$(q "${id[@]:6:4}")]},\"markReviewed\":true}" >/dev/null
+undone=$(post /api/edits "{\"selection\":{\"ids\":[\"${id[4]}\"]},\"set\":{\"caption\":\"undo me\"}}" | json "d['operation']['id']")
+api -X POST "$BASE/api/edits/$undone/undo" >/dev/null
+album=$(post /api/albums '{"title":"Drill album","description":"Restored?"}' | json "d['id']")
+post /api/edits "{\"selection\":{\"ids\":[$(q "${id[5]}" "${id[0]}" "${id[7]}")]},\"addToAlbum\":\"$album\"}" >/dev/null
+post /api/edits "{\"selection\":{\"ids\":[\"${id[7]}\"]},\"moveInAlbum\":{\"albumId\":\"$album\",\"itemId\":\"${id[7]}\",\"afterItemId\":null}}" >/dev/null
+api -X PATCH -H 'content-type: application/json' -d "{\"coverItemId\":\"${id[0]}\"}" "$BASE/api/albums/$album" >/dev/null
+code=$(post /api/invites "{\"label\":\"Grandma\",\"albumIds\":[\"$album\"]}" | json "d['code']")
+api -X PATCH -H 'content-type: application/json' -d '{"hemisphere":"south"}' "$BASE/api/settings" >/dev/null
+
+fingerprint >"$WORK/before.txt"
+[[ $(grep -c '^op|' "$WORK/before.txt") -ge 8 ]] || fail "expected edit history: $(grep '^op|' "$WORK/before.txt")"
+grep -q '^invite|' "$WORK/before.txt" || fail "no invite in the fingerprint"
+printf '  %s rows fingerprinted (%s items, %s history operations)\n' "$(wc -l <"$WORK/before.txt")" \
+  "$(grep -c '^item|' "$WORK/before.txt")" "$(grep -c '^op|' "$WORK/before.txt")"
+
+step "Backing up"
+before_runs=$(api "$BASE/api/backups" | json "sum(r['status']=='succeeded' for r in d['runs'])")
+[[ $(api -o /dev/null -w '%{http_code}' -X POST "$BASE/api/backups") == 202 ]] || fail "backup request refused"
+wait_for /api/backups "sum(r['status']=='succeeded' for r in d['runs'])>$before_runs and not d['running']" 120
+backup=$(api "$BASE/api/backups" | json "[r for r in d['runs'] if r['status']=='succeeded'][0]['fileName']")
+sha=$(api "$BASE/api/backups" | json "[r for r in d['runs'] if r['status']=='succeeded'][0]['sha256']")
+[[ $(sha256sum "$WORK/backups/$backup" | cut -d' ' -f1) == "$sha" ]] || fail "backup checksum mismatch"
+echo "  $backup ($(du -h "$WORK/backups/$backup" | cut -f1)), SHA-256 matches Settings → Backups"
+
+step "Destroying the stack, database and generated images included"
+"${DC[@]}" down -v >/dev/null 2>&1
+[[ -z $(docker volume ls -q --filter "name=${PROJECT}_") ]] || fail "volumes survived: $(docker volume ls -q --filter "name=${PROJECT}_")"
+rm -f "$JAR"
+
+step "Fresh install: database and migrations (restore.md step 1)"
+"${DC[@]}" up -d --wait db >/dev/null 2>&1 || fail "db did not start"
+"${DC[@]}" run --rm migrate >/dev/null 2>&1 || fail "migrations failed"
+
+step "Restore (step 2)"
+"${DC[@]}" run --rm --no-deps worker node dist/cli.js restore-backup "/backups/$backup" 2>&1 | tail -2
+# A second restore without --force must refuse: the library is no longer empty.
+if "${DC[@]}" run --rm --no-deps worker node dist/cli.js restore-backup "/backups/$backup" >/dev/null 2>&1; then
+  fail "restore over a non-empty library ran without --force"
+fi
+
+step "Start everything and sign in with the original password (steps 3–4)"
+"${DC[@]}" up -d --wait >"$WORK/up2.log" 2>&1 || { cat "$WORK/up2.log"; fail "compose up failed"; }
+sign_in
+
+step "Curated data, albums, history, invites and settings match the backup"
+fingerprint >"$WORK/after.txt"
+diff -u "$WORK/before.txt" "$WORK/after.txt" >"$WORK/diff.txt" || { head -40 "$WORK/diff.txt"; fail "restored data differs"; }
+echo "  identical ($(wc -l <"$WORK/after.txt") rows)"
+
+step "Undo still works on restored history (D3.4)"
+last=$(api "$BASE/api/edits/recent" | json "[o for o in d['operations'] if o['undoable'] and not o['undone']][0]['id']")
+[[ $(api -o /dev/null -w '%{http_code}' -X POST "$BASE/api/edits/$last/undo") == 200 ]] || fail "undo after restore failed"
+
+step "The share invite still opens its album (D9.3)"
+rm -f "$WORK/viewer"
+curl -sS -c "$WORK/viewer" -H "origin: $BASE" -H 'content-type: application/json' \
+  -d "{\"code\":\"$code\"}" "$BASE/api/public/s/redeem" | grep -q '"ok":true' || fail "invite code refused after restore"
+curl -sS -b "$WORK/viewer" "$BASE/api/public/s/albums" | json "[a['title'] for a in d['albums']]" | grep -q "Drill album" \
+  || fail "invite albums after restore"
+
+step "Thumbnails rebuild after a scan (step 5, D7.2)"
+[[ $(api "$BASE/api/library/stats" | json "d['thumbnails']['ready']") == 0 ]] || fail "expected no generated images yet"
+api -X POST "$BASE/api/scans" >/dev/null
+wait_for /api/scans/current "d['scan'] and d['scan']['status']=='completed'" 120
+api "$BASE/api/scans/current" | json "d['scan']['result']['new']" | grep -qx 0 || fail "the scan created new items: nothing should be curated twice"
+items=$(api "$BASE/api/library/stats" | json "d['items']")
+wait_for /api/library/stats "d['thumbnails']['pending']==0 and d['thumbnails']['ready']==$items" 300
+hash=$(api "$BASE/api/lists/timeline?offset=0&limit=1" | json "d['items'][0]['hash']")
+[[ $(api -o /dev/null -w '%{http_code}' "$BASE/api/media/h/$hash/thumb") == 200 ]] || fail "thumbnail not served"
+echo "  $items thumbnails rebuilt; the scan found 0 new items"
+
+printf '\n✓ restore drill passed\n'

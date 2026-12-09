@@ -6,10 +6,11 @@ A self-hosted app for curating a personal photo archive. Originals are indexed i
 
 ```
 apps/api              Fastify API, the pg-boss worker and the migration runner (one image, three commands)
-apps/web              Next.js app (owner UI; future public share pages under /s/)
+apps/web              Next.js app: owner UI, and the share pages under /s/
 packages/shared       Zod schemas shared by the API and the OpenAPI spec
 packages/api-client   Typed fetch client generated from the API's OpenAPI spec
 docker/Caddyfile      Reverse proxy: /api/* -> api, everything else -> web
+docs/                 ADRs, operations (restore, performance), search language, keyboard shortcuts
 ```
 
 ## Run with Docker Compose
@@ -34,10 +35,12 @@ Open http://localhost:8080. On first run it asks you to create the owner passwor
 - **Scanning** (ADR-0002): "Scan now" on the Status page indexes the photos folder. Scans are resumable (pause, resume, survive restarts), skip unchanged files, and handle moves, edits, duplicates and missing files without losing curation. JPEG, HEIC and PNG are indexed; other files are counted and ignored. If the folder looks unmounted (empty or unreadable), the scan refuses to run instead of marking everything missing.
 - **Browsing** (ADR-0005, D5.3): the home page is a timeline of the whole library by capture day, newest first, with undated photos last, a month/year scrubber, and a thumbnail size slider. The viewer steps with ← →, closes with Esc, shows info with `i`, swipes on phones, and loads the original only when asked. HEIC originals are shown as a converted JPEG.
 - **Curation** (ADR-0003, D4.4): press `i` in the viewer for the detail panel. Title, caption, tags, people, favorite, reject, date (exact or approximate: day, month, season, year, decade), time zone and location are editable in place. Overridden values show what the file says and can be reverted. Every change is recorded; recent changes can be undone from the toast or the item's history. Settings → Library sets the default time zone and which hemisphere's seasons to use.
-- **Inbox, triage, bulk edits, Trash** (ADR-0004): new photos land in the Inbox (count in the navigation) until curated or marked reviewed. _Start triage_ steps through them full screen: Space marks reviewed and moves on; F, X, T, P, C, U and `?` for the rest. Every grid supports selection (click the checkbox, Shift-click ranges, Ctrl/Cmd-click, Ctrl/Cmd-A, arrows) and a bulk action bar. Rejected photos are hidden everywhere unless _Show rejected_ is on. _Empty trash_ downloads the list of files to delete from your drive (set `PHOTOS_DIR_HOST` if your host path differs); the app never deletes originals.
+- **Inbox, triage, bulk edits, Trash** (ADR-0004): new photos land in the Inbox (count in the navigation) until curated or marked reviewed. _Start triage_ steps through them full screen: Space marks reviewed and moves on; F, X, T, P, C, U and `?` for the rest. Every grid supports selection (click the checkbox, Shift-click ranges, Ctrl/Cmd-click, Ctrl/Cmd-A, arrows) and a bulk action bar; large edits show progress while they run. All shortcuts: [docs/keyboard-shortcuts.md](docs/keyboard-shortcuts.md). Rejected photos are hidden everywhere unless _Show rejected_ is on. _Empty trash_ downloads the list of files to delete from your drive (set `PHOTOS_DIR_HOST` if your host path differs); the app never deletes originals.
 - **Albums and folders** (ADR-0005): albums are yours to make and order (select photos anywhere → _Add to album_; _Reorder_ to drag them; _Set as cover_). Adding, removing and moving photos can be undone. _Folders_ is a read-only mirror of your photos folder as of the last scan; a photo stored in two places shows in both folders but once in the timeline.
 - **Search** (ADR-0005, D5.4): one box in the top bar. Plain words match titles, captions, tags, people, albums and folders; filters like `tag:beach`, `album:"Japan 2024"`, `date:2024-06`, `fav`, `-person:Anna` become chips. Results are a normal grid for bulk edits, triage and albums. The full language is in [docs/search.md](docs/search.md).
 - **Missing items and duplicates** (D2.4, D2.5, D7.3): _Missing_ (in the navigation when anything is missing) lists photos no longer found on the drive, with their curated data; they relink if the files come back. _Forget_ permanently deletes them and is the only way curated data is removed. _Duplicates_ (linked from Status) lists content stored at several paths, with Copy paths and Download list; the app never deletes files.
+- **Problems are flagged on every page:** a banner appears while backups are failing or overdue, the worker isn't running, or the photos folder can't be read. An empty library shows _Scan now_ on the home page.
+- **Scale** (ADR-0001, D1.2): built and measured for 100,000 photos. Results and how to rerun them: [docs/operations/performance.md](docs/operations/performance.md).
 - **Generated data** (thumbnails, previews) goes in the `appdata` volume at `/data`, which is safe to delete (ADR-0007, D7.2).
 - **Backups** (ADR-0007): the worker writes a `pg_dump` to `BACKUPS_DIR` daily, and once right after a fresh install. It keeps 14 days, plus always the newest 3. Settings → Backups shows the history and has "Back up now", and every page shows a banner if backups are failing or overdue. Restore steps: [docs/operations/restore.md](docs/operations/restore.md).
 - **External Postgres:** remove `db` from `COMPOSE_PROFILES` and set `DATABASE_URL`.
@@ -79,12 +82,18 @@ pnpm dev            # api :3001, worker, web :3000 (web proxies /api to the api)
 
 Dev settings live in `apps/api/.env.development`. Override them in `apps/api/.env.local`. The host doesn't need the Postgres client tools: in dev and in `pnpm test:db`, `pg_dump` and `pg_restore` run inside the dev database container (`apps/api/test/db/pg-bin/`).
 
-| Command                        | What it does                                                     |
-| ------------------------------ | ---------------------------------------------------------------- |
-| `pnpm typecheck` / `pnpm test` | Typecheck all packages / run tests                               |
-| `pnpm build`                   | Production builds                                                |
-| `pnpm db:generate`             | Generate a SQL migration from `apps/api/src/db/schema.ts`        |
-| `pnpm gen:api`                 | Re-export the OpenAPI spec and regenerate `@photos/api-client`   |
-| `pnpm db:down`                 | Stop and remove the dev database container (data volume is kept) |
+| Command                                    | What it does                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------ |
+| `pnpm typecheck` / `pnpm test`             | Typecheck all packages / run tests                                 |
+| `pnpm build`                               | Production builds                                                  |
+| `pnpm db:generate`                         | Generate a SQL migration from `apps/api/src/db/schema.ts`          |
+| `pnpm gen:api`                             | Re-export the OpenAPI spec and regenerate `@photos/api-client`     |
+| `pnpm db:down`                             | Stop and remove the dev database container (data volume is kept)   |
+| `scripts/check.sh [--smoke]`               | Everything a chunk must pass; `--smoke` adds the Docker smoke test |
+| `SMOKE_PERF=1 scripts/smoke.sh`            | Smoke test plus the 100k seed, benchmarks and browser checks       |
+| `scripts/restore-drill.sh`                 | Back up, destroy the stack, restore on a fresh one, compare        |
+| `pnpm seed:perf [--reset]`                 | Add (or remove) 100,000 seeded items in the dev database           |
+| `pnpm bench`                               | Server benchmarks against the dev database (after `seed:perf`)     |
+| `pnpm --filter @photos/web docs:shortcuts` | Regenerate `docs/keyboard-shortcuts.md` from the registry          |
 
 After changing an API route or schema, run `pnpm gen:api` and commit the regenerated client.

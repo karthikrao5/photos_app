@@ -16,20 +16,25 @@ interface Toast {
   message: string;
   tone?: 'error';
   action?: { label: string; run: () => void };
+  /** Stays until dismissed (e.g. "Updating 100,000 items…" while a long edit runs). */
+  sticky?: boolean;
 }
 
-const ToastContext = createContext<(t: Omit<Toast, 'id'>) => void>(() => {});
+/** Shows a toast; returns a function that dismisses it. */
+type ShowToast = (t: Omit<Toast, 'id'>) => () => void;
+const ToastContext = createContext<ShowToast>(() => () => {});
 
 /** "Updated N items · Undo" and error notices. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const next = useRef(1);
   const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
-  const show = useCallback(
-    (t: Omit<Toast, 'id'>) => {
+  const show = useCallback<ShowToast>(
+    (t) => {
       const id = next.current++;
       setToasts((list) => [...list.slice(-2), { ...t, id }]);
-      setTimeout(() => dismiss(id), t.action ? 10_000 : 5_000);
+      if (!t.sticky) setTimeout(() => dismiss(id), t.action ? 10_000 : 5_000);
+      return () => dismiss(id);
     },
     [dismiss],
   );
@@ -38,7 +43,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.tone ?? ''}`} data-testid="toast">
+          <div
+            key={t.id}
+            className={`toast ${t.tone ?? ''} ${t.sticky ? 'busy' : ''}`}
+            data-testid="toast"
+          >
             <span>{t.message}</span>
             {t.action && (
               <button

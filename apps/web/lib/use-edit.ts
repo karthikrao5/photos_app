@@ -41,12 +41,24 @@ export function useEdit() {
     ): Promise<EditResult | null> => {
       const selection: Selection = Array.isArray(target) ? { ids: target } : target;
       const single = 'ids' in selection && selection.ids.length === 1;
-      const { data, error } = single
-        ? await api.PATCH('/api/items/{id}', {
-            params: { path: { id: selection.ids[0]! } },
-            body: request,
-          })
-        : await api.POST('/api/edits', { body: { ...request, selection } });
+      // Large edits (select all at 100k) take seconds: say so if it isn't done quickly.
+      let hideBusy = () => {};
+      const busyTimer = setTimeout(() => {
+        const n =
+          'ids' in selection ? `${selection.ids.length.toLocaleString()} items` : 'the selection';
+        hideBusy = toast({ message: `Updating ${n}…`, sticky: true });
+      }, 500);
+      const { data, error } = await (
+        single
+          ? api.PATCH('/api/items/{id}', {
+              params: { path: { id: selection.ids[0]! } },
+              body: request,
+            })
+          : api.POST('/api/edits', { body: { ...request, selection } })
+      ).finally(() => {
+        clearTimeout(busyTimer);
+        hideBusy();
+      });
       if (error || !data) {
         toast({ message: errorMessage(error), tone: 'error' });
         return null;

@@ -3,6 +3,7 @@ import { type ReactNode, Suspense } from 'react';
 import { SearchBox } from '@/components/search-box';
 import { SignOutButton } from '@/components/auth-forms';
 import { BackupBanner } from '@/components/backup-banner';
+import { SystemBanner } from '@/components/system-banner';
 import { NavLinks } from '@/components/nav';
 import { Providers } from '@/components/providers';
 import { requireOwner } from '@/lib/auth';
@@ -27,6 +28,7 @@ export default async function OwnerLayout({ children }: { children: ReactNode })
             <SignOutButton />
           </nav>
         </header>
+        <SystemBanner />
         <BackupBanner />
         <div className="app-content">{children}</div>
       </div>

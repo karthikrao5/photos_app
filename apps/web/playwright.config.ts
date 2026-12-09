@@ -23,6 +23,7 @@ export default defineConfig({
   outputDir: process.env.E2E_OUTPUT_DIR ?? 'test-results',
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'] }, testIgnore: /mobile/ },
+    // 100k checks: only with E2E_PERF=1, after seed:perf (SMOKE_PERF=1 scripts/smoke.sh).
     { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /mobile/ },
   ],
 });

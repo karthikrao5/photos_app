@@ -49,8 +49,15 @@ async function run(
 
 export function pgDump(databaseUrl: string, binDir: string, out: Writable): Promise<void> {
   const { dbname, env } = connection(databaseUrl);
-  // Job queue state (pgboss schema) is transient and not backed up.
-  const args = ['--format=custom', '--exclude-schema=pgboss', '--no-owner', `--dbname=${dbname}`];
+  // Job queue state (pgboss schema) is transient and not backed up. Neither is the record of
+  // generated images: the files live in /data, outside the backup, and are rebuilt (D7.2).
+  const args = [
+    '--format=custom',
+    '--exclude-schema=pgboss',
+    '--exclude-table-data=derivatives',
+    '--no-owner',
+    `--dbname=${dbname}`,
+  ];
   return run(bin(binDir, 'pg_dump'), args, env, { stdout: out });
 }
 

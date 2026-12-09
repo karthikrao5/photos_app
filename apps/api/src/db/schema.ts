@@ -188,6 +188,17 @@ export const items = pgTable(
       .on(t.id)
       .where(sql`${t.inbox} and ${t.trashedAt} is null`),
     index().on(t.missing),
+    // The navigation badges (D4.1, D4.5, D4.6) are counted on every page: one small partial
+    // index per count, so none of them scans the whole library.
+    index('items_inbox_count_idx')
+      .on(t.id)
+      .where(sql`${t.inbox} and ${t.trashedAt} is null and not ${t.rejected}`),
+    index('items_trash_count_idx')
+      .on(t.trashedAt)
+      .where(sql`${t.trashedAt} is not null`),
+    index('items_rejected_count_idx')
+      .on(t.id)
+      .where(sql`${t.rejected} and ${t.trashedAt} is null`),
     index('items_search_trgm_idx').using('gin', sql`${t.searchText} gin_trgm_ops`),
   ],
 );

@@ -1,0 +1,3 @@
+CREATE INDEX "items_inbox_count_idx" ON "items" USING btree ("id") WHERE "items"."inbox" and "items"."trashed_at" is null and not "items"."rejected";--> statement-breakpoint
+CREATE INDEX "items_trash_count_idx" ON "items" USING btree ("trashed_at") WHERE "items"."trashed_at" is not null;--> statement-breakpoint
+CREATE INDEX "items_rejected_count_idx" ON "items" USING btree ("id") WHERE "items"."rejected" and "items"."trashed_at" is null;

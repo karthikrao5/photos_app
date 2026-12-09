@@ -35,7 +35,7 @@ const { db, pool } = createDb(DATABASE_URL);
 let backupDir: string;
 
 beforeEach(async () => {
-  await db.execute(sql`truncate owner, sessions, app_meta, backup_runs`);
+  await db.execute(sql`truncate owner, sessions, app_meta, backup_runs, derivatives`);
   backupDir = await mkdtemp(path.join(os.tmpdir(), 'photos-backups-'));
 });
 afterAll(async () => {
@@ -65,6 +65,10 @@ describe('backup and restore (Postgres)', () => {
       sql`insert into sessions (token_hash, kind, expires_at) values ('abc', 'owner', now() + interval '1 day')`,
     );
     await db.execute(sql`insert into app_meta (key, value) values ('k', '{"v": 1}')`);
+    // A generated image's record: its file lives in /data, outside the backup (D7.2).
+    await db.execute(
+      sql`insert into derivatives (content_hash, kind, status) values (repeat('a', 64), 'thumb', 'ready')`,
+    );
 
     const { run } = await runBackup(db, config(), 'manual');
     expect(run.status, run.error ?? '').toBe('succeeded');
@@ -99,6 +103,9 @@ describe('backup and restore (Postgres)', () => {
         expect(await fingerprint(restored.db, table), table).toEqual(await fingerprint(db, table));
       }
       expect(await isLibraryEmpty(restored.db)).toBe(false);
+      // Not restored: "ready" rows would point at images a fresh install doesn't have, and
+      // scans only queue images with no row, so thumbnails would never come back.
+      expect((await fingerprint(restored.db, 'derivatives'))!.n).toBe('0');
     } finally {
       await restored.pool.end();
     }

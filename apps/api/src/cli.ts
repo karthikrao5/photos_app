@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { createOwnerStore } from './auth/owner.ts';
 import { createSessionStore } from './auth/sessions.ts';
-import { isLibraryEmpty, restoreBackup } from './backups/service.ts';
+import { forgetGeneratedImages, isLibraryEmpty, restoreBackup } from './backups/service.ts';
 import { type Config, loadConfig } from './config.ts';
 import { createDb, type Db } from './db/client.ts';
 import { runMigrations } from './db/migrations.ts';
@@ -41,6 +41,7 @@ const commands: Record<string, Command> = {
       console.log(`Restoring ${path.basename(file)} …`);
       await restoreBackup(config, file);
       await runMigrations(db);
+      await forgetGeneratedImages(db);
       console.log(
         'Restore complete. Start the api and worker; thumbnails regenerate on the next scan.',
       );

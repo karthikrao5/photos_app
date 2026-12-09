@@ -206,7 +206,13 @@ export interface Change {
 const same = (a: JsonValue, b: JsonValue) =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const json = (v: unknown) => sql`${JSON.stringify(v)}::jsonb`;
-const idsParam = (ids: string[]) => sql`(select (jsonb_array_elements_text(${json(ids)}))::uuid)`;
+/**
+ * A set of ids as a native uuid[] parameter. Filter with `col = any(...)`, never
+ * `col in (select unnest(...))`: Postgres hashes a large `= any` array, so the cost stays linear
+ * whatever plan statistics lead to. With the subquery form, a just-created tag (estimated at one
+ * row) produced a nested loop over the id list: a 10k-item undo took 5 s instead of 0.5 s.
+ */
+const uuidArray = (ids: string[]) => sql`${`{${ids.join(',')}}`}::uuid[]`;
 
 // ---------------------------------------------------------------------------------------------
 // Validation and summaries
@@ -304,25 +310,35 @@ async function writeChanges(tx: Tx, changes: Change[]): Promise<void> {
     if (!byField.has(c.field)) byField.set(c.field, []);
     byField.get(c.field)!.push(c);
   }
+  // Every column field in one UPDATE: each rewrite of an items row pays for all its indexes, so
+  // favorite + date + Inbox on 10k items is one pass, not three. Per field, a flag (s0, s1, …)
+  // says whether that item's value changes; otherwise the column keeps its current value.
+  const columnFields = [...byField.keys()].filter((f) => COLUMN_FIELDS[f]);
+  if (columnFields.length) {
+    const rows = new Map<string, Record<string, JsonValue>>();
+    const recordCols: string[] = [];
+    const assigns: string[] = [];
+    columnFields.forEach((field, k) => {
+      const col = COLUMN_FIELDS[field]!;
+      recordCols.push(`s${k} boolean`);
+      for (const [n, type] of Object.entries(col.columns)) {
+        recordCols.push(`${n} ${type === 'date_precision' ? 'text' : type}`);
+        const value = type === 'date_precision' ? `v.${n}::date_precision` : `v.${n}`;
+        assigns.push(`${n} = case when v.s${k} then ${value} else i.${n} end`);
+      }
+      for (const c of byField.get(field)!) {
+        const row = rows.get(c.itemId) ?? { id: c.itemId };
+        Object.assign(row, col.write(c.new), { [`s${k}`]: true });
+        rows.set(c.itemId, row);
+      }
+    });
+    await tx.execute(sql`
+      update items i set ${sql.raw(assigns.join(', '))}, updated_at = now()
+      from jsonb_to_recordset(${json([...rows.values()])}) as v(id uuid, ${sql.raw(recordCols.join(', '))})
+      where i.id = v.id`);
+  }
   for (const [field, list] of byField) {
-    const col = COLUMN_FIELDS[field];
-    if (col) {
-      const names = Object.keys(col.columns);
-      const rows = list.map((c) => ({ id: c.itemId, ...col.write(c.new) }));
-      const recordCols = names
-        .map((n) => `${n} ${col.columns[n] === 'date_precision' ? 'text' : col.columns[n]}`)
-        .join(', ');
-      const assigns = names
-        .map((n) =>
-          col.columns[n] === 'date_precision' ? `${n} = v.${n}::date_precision` : `${n} = v.${n}`,
-        )
-        .join(', ');
-      await tx.execute(sql`
-        update items i set ${sql.raw(assigns)}, updated_at = now()
-        from jsonb_to_recordset(${json(rows)}) as v(id uuid, ${sql.raw(recordCols)})
-        where i.id = v.id`);
-      continue;
-    }
+    if (COLUMN_FIELDS[field]) continue;
     if (field.startsWith('album:')) {
       // Album membership: the value is the member's position, or null when not a member.
       const albumId = field.slice('album:'.length);
@@ -337,7 +353,7 @@ async function writeChanges(tx: Tx, changes: Change[]): Promise<void> {
       }
       if (drop.length) {
         await tx.execute(sql`
-          delete from album_items where album_id = ${albumId}::uuid and item_id in ${idsParam(drop)}`);
+          delete from album_items where album_id = ${albumId}::uuid and item_id = any(${uuidArray(drop)})`);
       }
       await tx.execute(sql`update albums set updated_at = now() where id = ${albumId}::uuid`);
       continue;
@@ -350,13 +366,13 @@ async function writeChanges(tx: Tx, changes: Change[]): Promise<void> {
     if (add.length) {
       await tx.execute(sql`
         insert into ${sql.raw(m.table)} (item_id, ${sql.raw(m.column)})
-        select id, ${refId}::uuid from ${idsParam(add)} as t(id)
+        select id, ${refId}::uuid from unnest(${uuidArray(add)}) as t(id)
         on conflict do nothing`);
     }
     if (remove.length) {
       await tx.execute(sql`
         delete from ${sql.raw(m.table)}
-        where ${sql.raw(m.column)} = ${refId}::uuid and item_id in ${idsParam(remove)}`);
+        where ${sql.raw(m.column)} = ${refId}::uuid and item_id = any(${uuidArray(remove)})`);
     }
   }
 }
@@ -571,17 +587,16 @@ export function createEditService(db: Db, envTz: string) {
           await tx.execute<{ id: string }>(sql`
             select id from items
             where ${listWhere((selection as { query: ListQuery }).query)}
-              and id not in ${idsParam((selection as { exclude?: string[] }).exclude ?? [])}
+              and not (id = any(${uuidArray((selection as { exclude?: string[] }).exclude ?? [])}))
             order by ${sql.join(listOrder((selection as { query: ListQuery }).query), sql`, `)}`)
         ).rows.map((r) => r.id);
       if (ids.length === 0) return { operation: null, affected: 0, skipped: 0 };
       const rows = await tx
         .select()
         .from(items)
-        .where(sql`${items.id} in ${idsParam(ids)}`)
+        .where(sql`${items.id} = any(${uuidArray(ids)})`)
         .for('update');
       if (rows.length === 0) throw new EditError('not_found', 'No such items.', 404);
-
       const changes: Change[] = [];
       let skipped = 0;
       for (const r of rows) {
@@ -628,7 +643,7 @@ export function createEditService(db: Db, envTz: string) {
         const taken = await tx.execute<{ id: string; taken_local: string | null }>(sql`
           select i.id, em.taken_local::text as taken_local from items i
           left join extracted_metadata em on em.file_id = i.primary_file_id
-          where i.id in ${idsParam(ids)}`);
+          where i.id = any(${uuidArray(ids)})`);
         const takenBy = new Map(taken.rows.map((t) => [t.id, t.taken_local]));
         for (const r of rows) {
           const cur = COLUMN_FIELDS.date!.read(r) as CuratedDate | null;
@@ -665,7 +680,7 @@ export function createEditService(db: Db, envTz: string) {
         const m = MEMBERSHIP[kind];
         const existing = await tx.execute<{ item_id: string; ref: string }>(sql`
           select item_id, ${sql.raw(m.column)} as ref from ${sql.raw(m.table)}
-          where item_id in ${idsParam(ids)} and ${sql.raw(m.column)} in ${idsParam(refs)}`);
+          where item_id = any(${uuidArray(ids)}) and ${sql.raw(m.column)} = any(${uuidArray(refs)})`);
         const has = new Set(existing.rows.map((e) => `${e.item_id}:${e.ref}`));
         for (const r of rows) {
           for (const ref of addIds) {
@@ -678,7 +693,6 @@ export function createEditService(db: Db, envTz: string) {
           }
         }
       }
-
       if (albumId) changes.push(...(await albumChanges(tx, albumId, ids, req)));
 
       // Leaving the Inbox (D4.1): any curated change takes the item out; recorded, so undo restores it.
@@ -799,7 +813,7 @@ export function createEditService(db: Db, envTz: string) {
   async function undoneSet(opIds: string[]): Promise<Set<string>> {
     if (opIds.length === 0) return new Set();
     const rows = await db.execute<{ undo_of: string }>(
-      sql`select undo_of from edit_operations where undo_of in ${idsParam(opIds)}`,
+      sql`select undo_of from edit_operations where undo_of = any(${uuidArray(opIds)})`,
     );
     return new Set(rows.rows.map((r) => r.undo_of));
   }
@@ -828,9 +842,9 @@ export function createEditService(db: Db, envTz: string) {
     const names = new Map<string, string>();
     if (refIds.length) {
       const found = await db.execute<{ id: string; name: string }>(sql`
-        select id, name from tags where id in ${idsParam(refIds)}
-        union all select id, name from people where id in ${idsParam(refIds)}
-        union all select id, title as name from albums where id in ${idsParam(refIds)}`);
+        select id, name from tags where id = any(${uuidArray(refIds)})
+        union all select id, name from people where id = any(${uuidArray(refIds)})
+        union all select id, title as name from albums where id = any(${uuidArray(refIds)})`);
       for (const f of found.rows) names.set(f.id, f.name);
     }
     const floor = await undoFloorSeq(db);

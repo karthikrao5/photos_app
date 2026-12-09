@@ -1,0 +1,306 @@
+/**
+ * Scale seed (plan chunk 12, D1.2): adds N items (default 100,000) to the dev database with
+ * realistic spreads of dates (some approximate, some undated), tags, people, albums and folders.
+ * Every item reuses one of the library's real files that already has generated images, so the
+ * grid displays properly. Scan a few real photos first.
+ *
+ *   pnpm seed:perf [--count 100000]    add the seed (replacing a previous one)
+ *   pnpm seed:perf --reset             remove it
+ *
+ * Seeded files live under the virtual folder "perf-seed/"; they aren't on disk, so don't run a
+ * scan while the seed is loaded (it would mark them missing). The duplicates report will show
+ * the reused files as duplicates.
+ */
+import { generateNKeysBetween } from 'fractional-indexing';
+import { sql } from 'drizzle-orm';
+import { createDb, type Db } from '../src/db/client.ts';
+import { refreshEffective } from '../src/library/effective.ts';
+import { refreshSearchText } from '../src/library/search-index.ts';
+
+const ROOT = 'perf-seed';
+const META_KEY = 'perf_seed';
+
+const TAGS = [
+  'beach',
+  'hiking',
+  'birthday',
+  'christmas',
+  'food',
+  'garden',
+  'snow',
+  'city',
+  'museum',
+  'concert',
+  'wedding',
+  'graduation',
+  'pets',
+  'cat',
+  'dog',
+  'sunset',
+  'mountains',
+  'lake',
+  'road trip',
+  'camping',
+  'school',
+  'work',
+  'friends',
+  'party',
+  'architecture',
+  'flowers',
+  'night',
+  'rain',
+  'autumn',
+  'spring',
+];
+const PEOPLE = [
+  'Anna',
+  'Ben',
+  'Chloe',
+  'David',
+  'Emma',
+  'Farid',
+  'Grace',
+  'Hiro',
+  'Isla',
+  'Jonas',
+  'Kai',
+  'Lena',
+  'Maya',
+  'Noah',
+  'Omar',
+  'Priya',
+  'Quinn',
+  'Rosa',
+  'Sam',
+  'Tara',
+  'Uma',
+  'Victor',
+  'Wen',
+  'Yusuf',
+];
+const PLACES = [
+  'Lisbon',
+  'Kyoto',
+  'Grandma’s house',
+  'Lake Tahoe',
+  'Berlin',
+  'Home',
+  'Cape Town',
+  'Oaxaca',
+];
+
+const args = process.argv.slice(2);
+const count = Number(args[args.indexOf('--count') + 1]) || 100_000;
+const reset = args.includes('--reset');
+
+const { db, pool } = createDb(process.env.DATABASE_URL!);
+const t0 = Date.now();
+const log = (msg: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`);
+
+async function removeSeed(db: Db) {
+  const meta = (
+    await db.execute<{ value: { tags: string[]; people: string[]; albums: string[] } }>(
+      sql`select value from app_meta where key = ${META_KEY}`,
+    )
+  ).rows[0]?.value;
+  const r = await db.execute(sql`
+    delete from items where id in (select item_id from files where path like ${`${ROOT}/%`})`);
+  if (meta) {
+    const arr = (ids: string[]) => sql`${`{${ids.join(',')}}`}::uuid[]`;
+    await db.execute(sql`delete from albums where id = any(${arr(meta.albums)})`);
+    // Tags and people the seed created, unless the owner has used them since.
+    await db.execute(sql`delete from tags t where t.id = any(${arr(meta.tags)})
+      and not exists (select 1 from item_tags x where x.tag_id = t.id)`);
+    await db.execute(sql`delete from people p where p.id = any(${arr(meta.people)})
+      and not exists (select 1 from item_people x where x.person_id = p.id)`);
+  }
+  await db.execute(sql`delete from folders where path = ${ROOT} or path like ${`${ROOT}/%`}`);
+  await db.execute(sql`delete from app_meta where key = ${META_KEY}`);
+  log(`removed ${r.rowCount ?? 0} seeded items`);
+}
+
+async function seed(db: Db) {
+  const samples = (
+    await db.execute<{
+      hash: string;
+      width: number | null;
+      height: number | null;
+      format: string;
+    }>(sql`
+      select distinct on (f.content_hash) f.content_hash as hash, m.width, m.height, f.format::text as format
+      from files f
+      join derivatives d on d.content_hash = f.content_hash and d.kind = 'preview' and d.status = 'ready'
+      left join extracted_metadata m on m.file_id = f.id
+      where f.path not like ${`${ROOT}/%`} and f.missing_since is null
+      limit 50`)
+  ).rows;
+  if (samples.length === 0) {
+    throw new Error('No real photos with generated previews: scan a few photos first, then seed.');
+  }
+  const root = (await db.execute<{ id: string }>(sql`select id from folders where path = ''`))
+    .rows[0];
+  if (!root) throw new Error('No root folder: run a scan first.');
+  log(`seeding ${count.toLocaleString()} items from ${samples.length} real files`);
+
+  await db.execute(
+    sql`create temp table seed_samples (i int, hash text, width int, height int, format text)`,
+  );
+  await db.execute(sql`insert into seed_samples
+    select ord - 1, s->>'hash', (s->>'width')::int, (s->>'height')::int, s->>'format'
+    from jsonb_array_elements(${JSON.stringify(samples)}::jsonb) with ordinality as t(s, ord)`);
+
+  // One row per item, with its random draws, so every later insert agrees.
+  await db.execute(sql`
+    create temp table seed as
+    select n,
+      gen_random_uuid() as item_id,
+      gen_random_uuid() as file_id,
+      (n % ${samples.length}) as sample,
+      -- Skewed toward recent years, like real libraries: 2004 to 2025.
+      timestamp '2004-01-01' + (1 - power(random(), 1.6)) * interval '21 years 11 months' as taken,
+      random() as r_undated, random() as r_inbox, random() as r_fav, random() as r_rej, random() as r_trash,
+      random() as r_title, random() as r_approx, random() as r_gps, random() as r_place
+    from generate_series(1, ${count}) n`);
+  await db.execute(sql`alter table seed add primary key (n)`);
+  log('drew random values');
+
+  // Folders: perf-seed/YYYY/MM.
+  await db.execute(
+    sql`insert into folders (path, parent_id, name, depth) values (${ROOT}, ${root.id}, ${ROOT}, 1)`,
+  );
+  await db.execute(sql`
+    insert into folders (path, parent_id, name, depth)
+    select ${ROOT} || '/' || y, (select id from folders where path = ${ROOT}), y::text, 2
+    from (select distinct extract(year from taken)::int y from seed) s`);
+  await db.execute(sql`
+    insert into folders (path, parent_id, name, depth)
+    select ${ROOT} || '/' || y || '/' || lpad(m::text, 2, '0'),
+      (select id from folders where path = ${ROOT} || '/' || y), lpad(m::text, 2, '0'), 3
+    from (select distinct extract(year from taken)::int y, extract(month from taken)::int m from seed) s`);
+
+  await db.execute(sql`
+    insert into items (id, primary_file_id, inbox, reviewed_at, trashed_at, favorite, rejected, title, caption,
+      cur_date_precision, cur_local_time, cur_range_end, cur_date_label, cur_place, created_at)
+    select item_id, file_id,
+      r_inbox < 0.25,
+      case when r_inbox >= 0.25 then now() end,
+      case when r_trash < 0.01 then now() - (r_trash * 1000) * interval '1 day' end,
+      r_fav < 0.05,
+      r_rej < 0.03,
+      case when r_title < 0.08 then (array['Morning walk','Family dinner','First day','View from the top','Road trip','Old friends'])[1 + n % 6] || ' ' || n end,
+      case when r_title < 0.03 then 'A caption for photo ' || n end,
+      case when r_undated >= 0.05 and r_approx < 0.015 then 'month'::date_precision
+           when r_undated >= 0.05 and r_approx < 0.025 then 'year'::date_precision end,
+      case when r_undated >= 0.05 and r_approx < 0.015 then date_trunc('month', taken)
+           when r_undated >= 0.05 and r_approx < 0.025 then date_trunc('year', taken) end,
+      case when r_undated >= 0.05 and r_approx < 0.015 then date_trunc('month', taken) + interval '1 month' - interval '1 ms'
+           when r_undated >= 0.05 and r_approx < 0.025 then date_trunc('year', taken) + interval '1 year' - interval '1 ms' end,
+      case when r_undated >= 0.05 and r_approx < 0.015 then to_char(taken, 'FMMonth YYYY')
+           when r_undated >= 0.05 and r_approx < 0.025 then 'About ' || to_char(taken, 'YYYY') end,
+      case when r_place < 0.05 then (${`{${PLACES.map((p) => `"${p}"`).join(',')}}`}::text[])[1 + n % ${PLACES.length}] end,
+      now() - (n % 1000) * interval '1 minute'
+    from seed`);
+  log('inserted items');
+
+  await db.execute(sql`
+    insert into files (id, item_id, role, path, folder_id, size, mtime_ms, content_hash, format)
+    select s.file_id, s.item_id, 'primary',
+      ${ROOT} || '/' || to_char(s.taken, 'YYYY/MM') || '/IMG_' || lpad(s.n::text, 6, '0') || '.jpg',
+      f.id, 2500000 + (s.n % 1000) * 1000, extract(epoch from s.taken)::bigint * 1000,
+      x.hash, x.format::image_format
+    from seed s
+    join seed_samples x on x.i = s.sample
+    join folders f on f.path = ${ROOT} || '/' || to_char(s.taken, 'YYYY/MM')`);
+  await db.execute(sql`
+    insert into extracted_metadata (file_id, taken_local, taken_offset_minutes, lat, lon, make, model, width, height)
+    select s.file_id,
+      case when s.r_undated >= 0.05 then s.taken end,
+      case when s.r_undated >= 0.05 then 60 end,
+      case when s.r_gps < 0.3 then 38.7 + (s.n % 100) / 50.0 end,
+      case when s.r_gps < 0.3 then -9.1 + (s.n % 77) / 40.0 end,
+      (array['Apple','Canon','Google','Sony'])[1 + s.n % 4],
+      (array['iPhone 12','EOS R6','Pixel 8','A7 III'])[1 + s.n % 4],
+      x.width, x.height
+    from seed s join seed_samples x on x.i = s.sample`);
+  log('inserted files and metadata');
+
+  const tagIds = (
+    await db.execute<{ id: string }>(sql`
+      insert into tags (name) select unnest(${`{${TAGS.map((t) => `"${t}"`).join(',')}}`}::text[])
+      on conflict do nothing returning id`)
+  ).rows.map((r) => r.id);
+  const allTags = (
+    await db.execute<{ id: string }>(
+      sql`select id from tags where lower(name) = any(${`{${TAGS.map((t) => `"${t}"`).join(',')}}`}::text[])`,
+    )
+  ).rows.map((r) => r.id);
+  const personIds = (
+    await db.execute<{ id: string }>(sql`
+      insert into people (name) select unnest(${`{${PEOPLE.join(',')}}`}::text[])
+      on conflict do nothing returning id`)
+  ).rows.map((r) => r.id);
+  const allPeople = (
+    await db.execute<{ id: string }>(
+      sql`select id from people where name = any(${`{${PEOPLE.join(',')}}`}::text[])`,
+    )
+  ).rows.map((r) => r.id);
+  // About 40% of items get 1–3 tags; 20% get 1–2 people.
+  await db.execute(sql`
+    insert into item_tags (item_id, tag_id)
+    select distinct s.item_id, (${`{${allTags.join(',')}}`}::uuid[])[1 + ((s.n * k) % ${allTags.length})]
+    from seed s cross join generate_series(1, 3) k
+    where s.n % 5 < 2 and (k = 1 or (k = 2 and s.n % 3 = 0) or (k = 3 and s.n % 7 = 0))
+    on conflict do nothing`);
+  await db.execute(sql`
+    insert into item_people (item_id, person_id)
+    select distinct s.item_id, (${`{${allPeople.join(',')}}`}::uuid[])[1 + ((s.n * k * 13) % ${allPeople.length})]
+    from seed s cross join generate_series(1, 2) k
+    where s.n % 5 = 0 and (k = 1 or s.n % 3 = 0)
+    on conflict do nothing`);
+  log(`tagged items (${allTags.length} tags, ${allPeople.length} people)`);
+
+  // 60 albums of 20–2,000 consecutive photos (by date), in date order.
+  const albumIds: string[] = [];
+  const ordered = (
+    await db.execute<{ item_id: string }>(sql`select item_id from seed order by taken`)
+  ).rows;
+  for (let a = 0; a < 60; a++) {
+    const size = 20 + Math.floor(Math.pow(Math.random(), 2) * 1980);
+    const start = Math.floor(Math.random() * Math.max(1, ordered.length - size));
+    const members = ordered.slice(start, start + size).map((r) => r.item_id);
+    const [album] = (
+      await db.execute<{ id: string }>(sql`
+        insert into albums (title, description) values (${`Album ${a + 1}: ${TAGS[a % TAGS.length]}`}, 'perf seed')
+        returning id`)
+    ).rows;
+    albumIds.push(album!.id);
+    const keys = generateNKeysBetween(null, null, members.length);
+    await db.execute(sql`
+      insert into album_items (album_id, item_id, position)
+      select ${album!.id}, m, k from unnest(${`{${members.join(',')}}`}::uuid[], ${`{${keys.join(',')}}`}::text[]) as t(m, k)`);
+  }
+  log(`created ${albumIds.length} albums`);
+
+  await db.execute(sql`insert into app_meta (key, value) values (${META_KEY},
+    ${JSON.stringify({ count, tags: tagIds, people: personIds, albums: albumIds })}::jsonb)`);
+
+  const ids = (await db.execute<{ item_id: string }>(sql`select item_id from seed`)).rows.map(
+    (r) => r.item_id,
+  );
+  await refreshEffective(db, ids, 'UTC');
+  log('computed effective dates and places');
+  for (let i = 0; i < ids.length; i += 10_000)
+    await refreshSearchText(db, ids.slice(i, i + 10_000));
+  log('built search text');
+  await db.execute(
+    sql`analyze items; analyze files; analyze item_tags; analyze item_people; analyze album_items`,
+  );
+  log('done');
+}
+
+try {
+  await removeSeed(db);
+  if (!reset) await seed(db);
+} finally {
+  await pool.end();
+}
