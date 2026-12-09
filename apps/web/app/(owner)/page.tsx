@@ -6,7 +6,7 @@ type Status = Awaited<ReturnType<typeof loadStatus>>;
 
 async function loadStatus() {
   try {
-    const { data, error } = await serverApi().GET('/api/status', { cache: 'no-store' });
+    const { data, error } = await (await serverApi()).GET('/api/status', { cache: 'no-store' });
     return error ? null : (data ?? null);
   } catch {
     return null;
@@ -70,13 +70,11 @@ export default async function Home() {
   const status = await loadStatus();
   return (
     <main>
-      <h1>Photos</h1>
+      <h1>System status</h1>
       <p className="muted">
-        System status
         {status && (
           <>
-            {' '}
-            · <Badge status={status.status} /> · version {status.version}
+            <Badge status={status.status} /> · version {status.version}
           </>
         )}
       </p>

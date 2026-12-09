@@ -1,0 +1,108 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { buildApp, type AppDeps } from '../src/app.ts';
+import { passwordLoginMethod } from '../src/auth/methods/password.ts';
+import type { OwnerStore } from '../src/auth/owner.ts';
+import { SESSION_IDLE_TTL_MS, type Session, type SessionStore } from '../src/auth/sessions.ts';
+import type { SystemChecks } from '../src/system/checks.ts';
+
+export const testConfig = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' };
+
+/** In-memory stand-ins for the Postgres stores (those are covered by test/db/*.test.ts). */
+export function memoryOwnerStore(
+  initialHash: string | null = null,
+): OwnerStore & { hash: string | null } {
+  return {
+    hash: initialHash,
+    async getPasswordHash() {
+      return this.hash;
+    },
+    async setInitialPassword(hash) {
+      if (this.hash !== null) return false;
+      this.hash = hash;
+      return true;
+    },
+    async changePassword(hash) {
+      this.hash = hash;
+    },
+    async clearPassword() {
+      this.hash = null;
+    },
+  };
+}
+
+export function memorySessionStore(): SessionStore & { all: Map<string, Session> } {
+  const all = new Map<string, Session>();
+  const h = (t: string) => createHash('sha256').update(t).digest('base64url');
+  return {
+    all,
+    async create(kind) {
+      const token = randomBytes(32).toString('base64url');
+      const now = new Date();
+      const session: Session = {
+        tokenHash: h(token),
+        kind,
+        createdAt: now,
+        lastSeenAt: now,
+        expiresAt: new Date(now.getTime() + SESSION_IDLE_TTL_MS),
+      };
+      all.set(session.tokenHash, session);
+      return { token, session };
+    },
+    async resolve(token, now = new Date()) {
+      const s = all.get(h(token));
+      return s && s.expiresAt > now ? { session: s, touched: false } : null;
+    },
+    async revoke(token) {
+      all.delete(h(token));
+    },
+    async revokeAllOwner() {
+      for (const [k, s] of all) if (s.kind === 'owner') all.delete(k);
+    },
+    async purgeExpired() {
+      return 0;
+    },
+  };
+}
+
+export function okChecks(): SystemChecks {
+  return {
+    database: async () => ({ status: 'ok', latencyMs: 1 }),
+    workerHeartbeat: async () => new Date(),
+    pathAccess: async (p) => ({ readable: true, writable: p === testConfig.DATA_DIR }),
+  };
+}
+
+/** Cheap scrypt parameters so tests stay fast; production uses DEFAULT_SCRYPT. */
+export const FAST_SCRYPT = { log2N: 10, r: 8, p: 1 };
+
+export async function buildTestApp(
+  overrides: Partial<Omit<AppDeps, 'auth'>> & {
+    owner?: ReturnType<typeof memoryOwnerStore>;
+    sessions?: ReturnType<typeof memorySessionStore>;
+    rateLimit?: { max: number; timeWindow: string | number };
+  } = {},
+) {
+  const owner = overrides.owner ?? memoryOwnerStore();
+  const sessions = overrides.sessions ?? memorySessionStore();
+  const app = await buildApp({
+    config: testConfig,
+    checks: okChecks(),
+    ...overrides,
+    auth: {
+      sessions,
+      loginMethod: passwordLoginMethod({
+        owner,
+        scrypt: FAST_SCRYPT,
+        rateLimit: overrides.rateLimit,
+      }),
+    },
+  });
+  return { app, owner, sessions };
+}
+
+/** Extracts "name=value" from a Set-Cookie header, for sending back as a Cookie header. */
+export function sessionCookie(res: { cookies: Array<{ name: string; value: string }> }): string {
+  const c = res.cookies.find((c) => c.name === 'photos_session');
+  if (!c) throw new Error('no session cookie set');
+  return `${c.name}=${c.value}`;
+}

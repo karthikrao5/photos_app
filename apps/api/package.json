@@ -11,9 +11,13 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env.development --env-file-if-exists=.env.local src/migrate.ts",
-    "openapi:export": "tsx scripts/export-openapi.ts"
+    "openapi:export": "tsx scripts/export-openapi.ts",
+    "cli": "tsx --env-file-if-exists=.env.development --env-file-if-exists=.env.local src/cli.ts",
+    "test:db": "vitest run --config vitest.db.config.ts"
   },
   "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/rate-limit": "^11.3.0",
     "@fastify/swagger": "^9.9.6",
     "@fastify/swagger-ui": "^6.1.5",
     "drizzle-orm": "^0.45.4",

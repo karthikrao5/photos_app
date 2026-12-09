@@ -14,6 +14,7 @@ Related decisions are grouped into one record, each with a short ID (e.g. `D2.3`
 | [0006](0006-access-and-sharing.md) | Access and sharing | Accepted |
 | [0007](0007-data-durability.md) | Data durability and portability | Accepted |
 | [0008](0008-video-and-live-photos.md) | Video and Live Photos | Proposed |
+| [0009](0009-owner-sign-in-and-share-invites.md) | Owner sign-in and share invite codes | Accepted |
 
 ## Conventions
 

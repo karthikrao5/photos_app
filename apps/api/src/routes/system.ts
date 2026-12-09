@@ -1,4 +1,4 @@
-import { HealthResponse, SystemStatusResponse } from '@photos/shared';
+import { ErrorResponse, HealthResponse, SystemStatusResponse } from '@photos/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { Config } from '../config.ts';
@@ -13,6 +13,7 @@ export const systemRoutes: FastifyPluginAsyncZod<SystemRoutesOptions> = async (a
   app.get(
     '/health',
     {
+      config: { access: 'public' },
       schema: {
         tags: ['system'],
         summary: 'Liveness probe',
@@ -25,6 +26,7 @@ export const systemRoutes: FastifyPluginAsyncZod<SystemRoutesOptions> = async (a
   app.get(
     '/ready',
     {
+      config: { access: 'public' },
       schema: {
         tags: ['system'],
         summary: 'Readiness probe: the API can reach the database',
@@ -45,7 +47,7 @@ export const systemRoutes: FastifyPluginAsyncZod<SystemRoutesOptions> = async (a
       schema: {
         tags: ['system'],
         summary: 'Deployment status: database, worker, source mount and storage',
-        response: { 200: SystemStatusResponse },
+        response: { 200: SystemStatusResponse, 401: ErrorResponse },
       },
     },
     async () => collectStatus(opts.checks, opts.config),

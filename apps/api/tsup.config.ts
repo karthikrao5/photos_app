@@ -1,9 +1,9 @@
 import { defineConfig } from 'tsup';
 
-// One image, three entrypoints: the API server, the background worker and the
-// one-shot migration runner. Workspace packages are bundled in; npm deps stay external.
+// One image, several entrypoints: the API server, the background worker, the one-shot
+// migration runner and admin commands (cli). Workspace packages are bundled in; npm deps stay external.
 export default defineConfig({
-  entry: ['src/server.ts', 'src/worker.ts', 'src/migrate.ts'],
+  entry: ['src/server.ts', 'src/worker.ts', 'src/migrate.ts', 'src/cli.ts'],
   format: 'esm',
   platform: 'node',
   target: 'node24',

@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '../src/app.ts';
+import { passwordLoginMethod } from '../src/auth/methods/password.ts';
 
 // Builds the app with stub dependencies (no DB needed) and writes the OpenAPI spec that the
 // typed client in packages/api-client is generated from.
@@ -12,6 +13,23 @@ const unused = () => Promise.reject(new Error('not available during export'));
 const app = await buildApp({
   config: { APP_VERSION: 'dev', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' },
   checks: { database: unused, workerHeartbeat: unused, pathAccess: unused },
+  auth: {
+    sessions: {
+      create: unused,
+      resolve: unused,
+      revoke: unused,
+      revokeAllOwner: unused,
+      purgeExpired: unused,
+    },
+    loginMethod: passwordLoginMethod({
+      owner: {
+        getPasswordHash: unused,
+        setInitialPassword: unused,
+        changePassword: unused,
+        clearPassword: unused,
+      },
+    }),
+  },
 });
 await app.ready();
 await writeFile(out, JSON.stringify(app.swagger(), null, 2) + '\n');

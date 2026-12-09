@@ -2,6 +2,7 @@ import { PgBoss } from 'pg-boss';
 import { loadConfig } from './config.ts';
 import { createDb } from './db/client.ts';
 import { META_WORKER_HEARTBEAT, setMeta } from './db/meta.ts';
+import { createSessionStore } from './auth/sessions.ts';
 import { Queues } from './jobs/queues.ts';
 
 // Background worker: runs from the same image as the API with a different command, so it can
@@ -22,6 +23,14 @@ await boss.work(Queues.heartbeat, async () => {
 });
 await boss.schedule(Queues.heartbeat, '* * * * *');
 await boss.send(Queues.heartbeat, {});
+
+const sessions = createSessionStore(db);
+await boss.createQueue(Queues.purgeSessions);
+await boss.work(Queues.purgeSessions, async () => {
+  const n = await sessions.purgeExpired();
+  if (n > 0) console.log(`purged ${n} expired sessions`);
+});
+await boss.schedule(Queues.purgeSessions, '17 3 * * *');
 console.log('worker started');
 
 const shutdown = async (signal: string) => {

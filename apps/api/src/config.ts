@@ -11,6 +11,13 @@ const Env = z.object({
   PHOTOS_SOURCE_DIR: z.string().min(1).default('/photos'),
   /** App-owned storage for generated data (thumbnails, previews, caches). Disposable (ADR-0007, D7.2). */
   DATA_DIR: z.string().min(1).default('/data'),
+  /** How the owner signs in (ADR-0009). 'oidc' will be added for external identity providers. */
+  AUTH_METHOD: z.enum(['password']).default('password'),
+  /**
+   * Which proxies to trust for X-Forwarded-For/-Proto (client IP for rate limits, https for
+   * secure cookies). Defaults to private networks, where Caddy / an Ingress controller run.
+   */
+  TRUST_PROXY: z.string().default('loopback,linklocal,uniquelocal'),
 });
 
 export type Config = z.infer<typeof Env>;

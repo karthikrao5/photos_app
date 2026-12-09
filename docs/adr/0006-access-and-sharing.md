@@ -1,6 +1,6 @@
 # ADR-0006: Access and sharing
 
-- **Status:** Accepted (D6.3–D6.4 Proposed, D6.5 open)
+- **Status:** Accepted (D6.3 superseded by ADR-0009; D6.4 Proposed; D6.5 open)
 - **Date:** 2026-11-29
 
 ## Context

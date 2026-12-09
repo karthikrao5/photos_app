@@ -19,7 +19,7 @@ cp .env.example .env     # set PHOTOS_DIR and POSTGRES_PASSWORD
 docker compose up -d --build
 ```
 
-Open http://localhost:8080 for the status page and http://localhost:8080/api/docs for the API docs.
+Open http://localhost:8080. On first run it asks you to create the owner password. After you sign in, the API docs are at http://localhost:8080/api/docs.
 
 | Service   | Image         | Role                                                  |
 | --------- | ------------- | ----------------------------------------------------- |
@@ -34,7 +34,17 @@ Open http://localhost:8080 for the status page and http://localhost:8080/api/doc
 - **Generated data** (thumbnails, previews) goes in the `appdata` volume at `/data`, which is safe to delete (ADR-0007, D7.2).
 - **External Postgres:** remove `db` from `COMPOSE_PROFILES` and set `DATABASE_URL`.
 - **Deploying the backend separately:** the `photos-api` image needs only `DATABASE_URL`, a read-only `/photos` mount and a writable `/data`. Run `dist/migrate.js` once per release (a k8s Job or init container), then any number of `api` and `worker` replicas. Route `/api/*` to the API (port 3001) and everything else to `web` (port 3000), with `API_INTERNAL_URL` pointing at the API.
-- **Probes:** `GET /api/health` (liveness) and `GET /api/ready` (database reachable). `GET /api/status` reports everything shown on the status page.
+- **Probes:** `GET /api/health` (liveness) and `GET /api/ready` (database reachable) are public. `GET /api/status` and every other route require the owner's session.
+
+## Owner sign-in
+
+Decisions are in [ADR-0009](docs/adr/0009-owner-sign-in-and-share-invites.md).
+
+- **First run:** the first visit shows a setup screen for creating the owner password. Run first-time setup on a trusted network before exposing the app.
+- **Forgotten password:** run `docker compose exec api node dist/cli.js reset-owner-password`. It clears the password and signs out every device, and the next visit shows setup again.
+- **Sessions** are stored in Postgres. A device stays signed in until it signs out, or after 30 days without use. Settings has "Change password" (signs out other devices) and "Sign out all devices".
+- **Behind a proxy:** `TRUST_PROXY` (default: private networks) decides whose `X-Forwarded-*` headers are trusted. Those headers supply the client IP for login rate limits and HTTPS detection for `Secure` cookies.
+- **External identity provider:** sign-in goes through a swappable login method (`apps/api/src/auth/methods/`), chosen by `AUTH_METHOD`. Only `password` exists today. An OIDC method plugs into the same interface without route changes.
 
 ## Development
 

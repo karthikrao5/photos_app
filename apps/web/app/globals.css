@@ -78,3 +78,95 @@ th {
 code {
   font-size: 0.85em;
 }
+
+main.narrow {
+  max-width: 24rem;
+}
+h2 {
+  font-size: 1.05rem;
+  margin: 2.5rem 0 0.75rem;
+}
+.small {
+  font-size: 0.85rem;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+input {
+  font: inherit;
+  padding: 0.55rem 0.7rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+}
+input:focus {
+  outline: 2px solid var(--fg);
+  outline-offset: 1px;
+}
+button,
+.button {
+  font: inherit;
+  font-weight: 500;
+  padding: 0.55rem 1rem;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid var(--fg);
+  background: var(--fg);
+  color: var(--bg);
+  text-decoration: none;
+  display: inline-block;
+  text-align: center;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+button.link {
+  background: none;
+  border: none;
+  color: var(--muted);
+  padding: 0;
+}
+button.link:hover {
+  color: var(--fg);
+}
+.form-error {
+  color: var(--error);
+  margin: 0;
+  font-size: 0.9rem;
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.topbar nav {
+  display: flex;
+  gap: 1.25rem;
+  align-items: center;
+  font-size: 0.9rem;
+}
+.topbar a {
+  color: var(--muted);
+  text-decoration: none;
+}
+.topbar a:hover,
+.topbar .brand {
+  color: var(--fg);
+}
+.brand {
+  font-weight: 600;
+}

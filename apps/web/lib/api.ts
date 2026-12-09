@@ -1,10 +1,15 @@
 import 'server-only';
 import { createApiClient } from '@photos/api-client';
+import { cookies } from 'next/headers';
 
 /**
  * Server-side API client. Server components reach the API directly over the internal network
- * (API_INTERNAL_URL); browsers use relative /api URLs routed by the reverse proxy.
+ * (API_INTERNAL_URL) and forward the browser's cookies, so the API sees the owner's session.
+ * Browsers use relative /api URLs routed by the reverse proxy.
  */
-export function serverApi() {
-  return createApiClient(process.env.API_INTERNAL_URL ?? 'http://localhost:3001');
+export async function serverApi() {
+  const cookie = (await cookies()).toString();
+  return createApiClient(process.env.API_INTERNAL_URL ?? 'http://localhost:3001', {
+    headers: cookie ? { cookie } : {},
+  });
 }
