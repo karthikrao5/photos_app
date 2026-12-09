@@ -1222,3 +1222,117 @@ kbd {
     display: none;
   }
 }
+
+/* Missing and duplicates (D2.4, D2.5, D7.3) */
+button.danger {
+  background: var(--error);
+  border-color: var(--error);
+  color: #fff;
+}
+.missing-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.missing-table th,
+.missing-table td {
+  text-align: left;
+  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.missing-table .paths {
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+.missing-table .nowrap {
+  white-space: nowrap;
+}
+.missing-thumb {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 4px;
+  display: block;
+}
+.pager {
+  justify-content: center;
+  margin: 1rem 0;
+}
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgb(0 0 0 / 0.45);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+.dialog {
+  background: var(--bg);
+  color: var(--fg);
+  border-radius: 10px;
+  padding: 1.25rem 1.5rem;
+  max-width: 34rem;
+  width: 100%;
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.3);
+}
+.dialog h2 {
+  margin-top: 0;
+}
+.dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.75rem 0;
+}
+.dialog-actions {
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+.dialog .warning {
+  border: 1px solid var(--degraded);
+  border-radius: 8px;
+  padding: 0.6rem 0.8rem;
+  margin: 0.75rem 0;
+}
+.dialog .warning p {
+  margin: 0 0 0.5rem;
+}
+.dup-groups {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.dup-group {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.8rem;
+}
+.dup-head {
+  align-items: baseline;
+}
+.dup-head .link {
+  margin-left: auto;
+}
+.dup-files {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  font-size: 0.85rem;
+}
+.dup-files code {
+  word-break: break-all;
+}
+select {
+  font: inherit;
+  padding: 0.35rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+}

@@ -159,6 +159,7 @@ export const CountsResponse = z.object({
   inbox: z.number(),
   trash: z.number(),
   rejected: z.number(),
+  missing: z.number(),
 });
 export type CountsResponse = z.infer<typeof CountsResponse>;
 
@@ -197,3 +198,72 @@ export const FolderResponse = z.object({
   children: z.array(FolderSummary),
 });
 export type FolderResponse = z.infer<typeof FolderResponse>;
+
+export const MissingItem = z.object({
+  id: z.string(),
+  hash: z.string().nullable(),
+  missingSince: z.iso.datetime().nullable(),
+  paths: z.array(z.object({ path: z.string(), missingSince: z.iso.datetime().nullable() })),
+  curated: z.object({
+    any: z.boolean(),
+    title: z.string().nullable(),
+    caption: z.string().nullable(),
+    favorite: z.boolean(),
+    rejected: z.boolean(),
+    trashed: z.boolean(),
+    dateEdited: z.boolean(),
+    locationEdited: z.boolean(),
+    tags: z.array(z.string()),
+    people: z.array(z.string()),
+    albums: z.array(z.string()),
+  }),
+});
+export type MissingItem = z.infer<typeof MissingItem>;
+export const MissingResponse = z.object({
+  total: z.number(),
+  /** How many of all missing items carry curated data. */
+  curatedTotal: z.number(),
+  lastBackupAt: z.iso.datetime().nullable(),
+  /** No successful backup in the last 26 hours: warn before forgetting. */
+  backupWarning: z.boolean(),
+  items: z.array(MissingItem),
+});
+export type MissingResponse = z.infer<typeof MissingResponse>;
+export const ForgetRequest = z.object({
+  selection: z.union([
+    z.object({ ids: z.array(z.uuid()).min(1).max(100_000) }),
+    z.object({ all: z.literal(true) }),
+  ]),
+  /** The number of items the owner confirmed; must match what would be forgotten. */
+  expectedCount: z.number().int().min(1),
+});
+export const ForgetResult = z.object({
+  forgotten: z.number(),
+  curated: z.number(),
+  operationId: z.string(),
+});
+
+export const DuplicateSort = z.enum(['wasted', 'count', 'path']);
+export const DuplicateGroup = z.object({
+  hash: z.string(),
+  size: z.number(),
+  count: z.number(),
+  wasted: z.number(),
+  files: z.array(
+    z.object({
+      path: z.string(),
+      folder: z.string(),
+      itemId: z.string(),
+      role: z.enum(['primary', 'duplicate']),
+    }),
+  ),
+});
+export type DuplicateGroup = z.infer<typeof DuplicateGroup>;
+export const DuplicatesResponse = z.object({
+  groups: z.number(),
+  files: z.number(),
+  /** Bytes that extra copies take up. */
+  wasted: z.number(),
+  items: z.array(DuplicateGroup),
+});
+export type DuplicatesResponse = z.infer<typeof DuplicatesResponse>;

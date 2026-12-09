@@ -4,6 +4,7 @@ import { createBackupApi } from './backups/api.ts';
 import { startBoss } from './jobs/client.ts';
 import { createLibraryApi } from './library/api.ts';
 import { createAlbumsService, createFoldersService } from './library/albums.ts';
+import { createDuplicatesService, createMissingService } from './library/missing.ts';
 import { createBrowseApi } from './library/browse.ts';
 import { createCurationApi } from './library/curation.ts';
 import { getSettings } from './library/settings.ts';
@@ -44,6 +45,7 @@ const app = await buildApp({
     }),
     folders: createFoldersService(db),
   },
+  maintenance: { missing: createMissingService(db), duplicates: createDuplicatesService(db) },
   photosDirHost: config.PHOTOS_DIR_HOST,
   logger: { level: config.LOG_LEVEL },
   trustProxy: config.TRUST_PROXY,

@@ -16,7 +16,7 @@ export function useCounts() {
     refetchInterval: 60_000,
     queryFn: async (): Promise<CountsResponse> => {
       const { data } = await api.GET('/api/counts');
-      return data ?? { inbox: 0, trash: 0, rejected: 0 };
+      return data ?? { inbox: 0, trash: 0, rejected: 0, missing: 0 };
     },
   });
   const { refetch } = q;
@@ -47,6 +47,7 @@ export function NavLinks() {
       {link('/albums', 'Albums')}
       {link('/folders', 'Folders')}
       {link('/trash', 'Trash', counts?.trash)}
+      {!!counts?.missing && link('/missing', 'Missing', counts.missing)}
       {link('/status', 'Status')}
       {link('/settings', 'Settings')}
       <ShowRejectedToggle />

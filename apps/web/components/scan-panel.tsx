@@ -2,6 +2,7 @@
 
 import { createApiClient, errorMessage } from '@photos/api-client';
 import type { LibraryStats, ScanRun } from '@photos/shared';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { formatAgo } from '@/lib/format';
 
@@ -114,9 +115,19 @@ export function ScanPanel() {
       {stats && (
         <p className="muted">
           {stats.items.toLocaleString()} photos · {stats.inbox.toLocaleString()} in the Inbox
-          {stats.missing > 0 && <> · {stats.missing.toLocaleString()} missing</>}
+          {stats.missing > 0 && (
+            <>
+              {' · '}
+              <Link href="/missing">{stats.missing.toLocaleString()} missing</Link>
+            </>
+          )}
           {stats.duplicateFiles > 0 && (
-            <> · {stats.duplicateFiles.toLocaleString()} duplicate files</>
+            <>
+              {' · '}
+              <Link href="/duplicates">
+                {stats.duplicateFiles.toLocaleString()} duplicate files
+              </Link>
+            </>
           )}
         </p>
       )}

@@ -436,7 +436,7 @@ function toSummary(
     itemCount: op.itemCount,
     createdAt: op.createdAt.toISOString(),
     undoOf: op.undoOf,
-    undoable: recent && !undone,
+    undoable: recent && !undone && op.kind !== 'forget',
     undone,
   };
 }
@@ -710,6 +710,9 @@ export function createEditService(db: Db, envTz: string) {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('photos.undo'))`);
       const [op] = await tx.select().from(editOperations).where(eq(editOperations.id, opId));
       if (!op) throw new EditError('not_found', 'No such operation.', 404);
+      if (op.kind === 'forget') {
+        throw new EditError('not_undoable', 'Forgetting missing items cannot be undone.', 409);
+      }
       const [already] = await tx
         .select({ id: editOperations.id })
         .from(editOperations)

@@ -1635,6 +1635,7 @@ export interface paths {
                             inbox: number;
                             trash: number;
                             rejected: number;
+                            missing: number;
                         };
                     };
                 };
@@ -2604,6 +2605,244 @@ export interface paths {
                             message: string;
                         };
                     };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/missing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Items whose files are no longer found, most recently missing first (D2.4) */
+        get: {
+            parameters: {
+                query?: {
+                    offset?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            total: number;
+                            curatedTotal: number;
+                            /** Format: date-time */
+                            lastBackupAt: string | null;
+                            backupWarning: boolean;
+                            items: {
+                                id: string;
+                                hash: string | null;
+                                /** Format: date-time */
+                                missingSince: string | null;
+                                paths: {
+                                    path: string;
+                                    /** Format: date-time */
+                                    missingSince: string | null;
+                                }[];
+                                curated: {
+                                    any: boolean;
+                                    title: string | null;
+                                    caption: string | null;
+                                    favorite: boolean;
+                                    rejected: boolean;
+                                    trashed: boolean;
+                                    dateEdited: boolean;
+                                    locationEdited: boolean;
+                                    tags: string[];
+                                    people: string[];
+                                    albums: string[];
+                                };
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/missing/forget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Permanently delete missing items and their curated data (not undoable, D7.3) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        selection: {
+                            ids: string[];
+                        } | {
+                            /** @enum {boolean} */
+                            all: true;
+                        };
+                        expectedCount: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            forgotten: number;
+                            curated: number;
+                            operationId: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Content found at more than one path (D2.5). The app never removes anything */
+        get: {
+            parameters: {
+                query?: {
+                    sort?: "wasted" | "count" | "path";
+                    offset?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            groups: number;
+                            files: number;
+                            wasted: number;
+                            items: {
+                                hash: string;
+                                size: number;
+                                count: number;
+                                wasted: number;
+                                files: {
+                                    path: string;
+                                    folder: string;
+                                    itemId: string;
+                                    /** @enum {string} */
+                                    role: "primary" | "duplicate";
+                                }[];
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/duplicates/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The duplicates report as a text file: one group per block, blank line between */
+        get: {
+            parameters: {
+                query?: {
+                    sort?: "wasted" | "count" | "path";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
             };
         };

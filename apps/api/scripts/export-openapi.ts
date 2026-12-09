@@ -32,6 +32,10 @@ const app = await buildApp({
     counts: unused,
     emptyTrash: unused,
   },
+  maintenance: {
+    missing: { list: unused, backupAge: unused, forget: unused },
+    duplicates: { list: unused, all: unused },
+  },
   organize: {
     albums: { list: unused, get: unused, create: unused, update: unused, remove: unused },
     folders: { get: unused },

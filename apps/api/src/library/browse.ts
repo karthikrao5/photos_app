@@ -45,7 +45,7 @@ export interface BrowseApi {
   openDerived(absPath: string, range?: { start: number; end: number }): ReadStream;
   /** A flat list (Inbox, Trash, …) in its own order. */
   list(q: ListQuery, offset: number, limit: number): Promise<{ items: GridItem[]; total: number }>;
-  counts(): Promise<{ inbox: number; trash: number; rejected: number }>;
+  counts(): Promise<{ inbox: number; trash: number; rejected: number; missing: number }>;
   /** Paths of trashed items' files for the owner to delete; marks them emptied (D4.6). */
   emptyTrash(): Promise<{ paths: string[]; items: number }>;
 }
@@ -333,9 +333,10 @@ export function createBrowseApi(
           inbox: sql<number>`count(*) filter (where ${listWhere({ view: 'inbox' })})::int`,
           trash: sql<number>`count(*) filter (where ${listWhere({ view: 'trash' })})::int`,
           rejected: sql<number>`count(*) filter (where ${items.rejected} and ${items.trashedAt} is null)::int`,
+          missing: sql<number>`count(*) filter (where ${items.missing})::int`,
         })
         .from(items);
-      return r ?? { inbox: 0, trash: 0, rejected: 0 };
+      return r ?? { inbox: 0, trash: 0, rejected: 0, missing: 0 };
     },
 
     async emptyTrash() {

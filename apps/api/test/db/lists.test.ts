@@ -114,7 +114,7 @@ describe('visibility everywhere (D4.5, D4.6, D2.4)', () => {
     expect(trash.items.map((i: { id: string }) => i.id)).toEqual(
       await visibleIds({ view: 'trash' }),
     );
-    expect(await get('/api/counts')).toEqual({ inbox: 3, trash: 1, rejected: 1 });
+    expect(await get('/api/counts')).toEqual({ inbox: 3, trash: 1, rejected: 1, missing: 1 });
     await a.close();
   });
 

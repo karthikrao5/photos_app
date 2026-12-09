@@ -92,6 +92,8 @@ export function unavailableLibraryApi(): LibraryApi {
   };
 }
 
+const unavailable = () => Promise.reject(new Error('not available in this test'));
+
 export function unavailableOrganizeApi(): OrganizeApi {
   const no = () => Promise.reject(new Error('albums not available in this test'));
   return {
@@ -175,6 +177,10 @@ export async function buildTestApp(
     browse: overrides.browse ?? unavailableBrowseApi(),
     curation: overrides.curation ?? unavailableCurationApi(),
     organize: overrides.organize ?? unavailableOrganizeApi(),
+    maintenance: overrides.maintenance ?? {
+      missing: { list: unavailable, backupAge: unavailable, forget: unavailable },
+      duplicates: { list: unavailable, all: unavailable },
+    },
     auth: {
       sessions,
       loginMethod: passwordLoginMethod({
