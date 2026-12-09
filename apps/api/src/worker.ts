@@ -1,3 +1,4 @@
+import { refreshAlbumSearchText } from './library/search-index.ts';
 import { inArray } from 'drizzle-orm';
 import {
   failInterruptedRuns,
@@ -88,6 +89,9 @@ await boss.work<{ hash: string }>(
     if (job) await generateDerivatives(db, source, config.DATA_DIR, job.data.hash);
   },
 );
+await boss.work<{ albumId: string }>(Queues.searchReindex, async ([job]) => {
+  if (job) await refreshAlbumSearchText(db, job.data.albumId);
+});
 // Resume scans interrupted by a restart; the exclusive queue ignores duplicates.
 for (const run of await db
   .select({ id: scanRuns.id })

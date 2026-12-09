@@ -13,6 +13,7 @@ export function useFlatList(query: FlatQuery, showRejected: boolean) {
   const { view } = query;
   const albumId = query.view === 'album' ? query.albumId : undefined;
   const folderId = query.view === 'folder' ? query.folderId : undefined;
+  const q = query.view === 'search' ? query.q : undefined;
   const [total, setTotal] = useState<number | null>(null);
   const [items, setItems] = useState<(GridItem | undefined)[]>([]);
   const requested = useRef(new Map<number, Promise<void>>());
@@ -34,6 +35,7 @@ export function useFlatList(query: FlatQuery, showRejected: boolean) {
               showRejected: showRejected ? 'true' : undefined,
               albumId,
               folderId,
+              q,
             },
           },
         });
@@ -51,7 +53,7 @@ export function useFlatList(query: FlatQuery, showRejected: boolean) {
       requested.current.set(page, p);
       return p;
     },
-    [view, showRejected, albumId, folderId],
+    [view, showRejected, albumId, folderId, q],
   );
 
   const reset = useCallback(() => {

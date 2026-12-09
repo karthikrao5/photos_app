@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { type ReactNode, Suspense } from 'react';
+import { SearchBox } from '@/components/search-box';
 import { SignOutButton } from '@/components/auth-forms';
 import { BackupBanner } from '@/components/backup-banner';
 import { NavLinks } from '@/components/nav';
@@ -18,6 +19,9 @@ export default async function OwnerLayout({ children }: { children: ReactNode })
           <Link href="/" className="brand">
             Photos
           </Link>
+          <Suspense>
+            <SearchBox />
+          </Suspense>
           <nav>
             <NavLinks />
             <SignOutButton />

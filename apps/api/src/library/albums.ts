@@ -1,6 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { albums, folders } from '../db/schema.ts';
+import { refreshAlbumSearchText, refreshSearchText } from './search-index.ts';
 
 export interface AlbumSummary {
   id: string;
@@ -16,7 +17,15 @@ export interface AlbumSummary {
  * Albums (D5.1). Album metadata lives here; membership changes go through the edit service so
  * they're recorded and undoable. Counts and covers ignore trashed and rejected members.
  */
-export function createAlbumsService(db: Db) {
+export function createAlbumsService(
+  db: Db,
+  opts: {
+    /** Reindex an album's members for search after a rename (a background job in production). */
+    reindexAlbum?: (albumId: string) => Promise<unknown>;
+  } = {},
+) {
+  const reindexAlbum =
+    opts.reindexAlbum ?? ((albumId: string) => refreshAlbumSearchText(db, albumId));
   const summaries = async (where = sql`true`): Promise<AlbumSummary[]> => {
     const rows = await db.execute<{
       id: string;
@@ -91,16 +100,27 @@ export function createAlbumsService(db: Db) {
         }
         set.coverItemId = patch.coverItemId;
       }
-      const updated = await db
-        .update(albums)
-        .set(set)
-        .where(eq(albums.id, id))
-        .returning({ id: albums.id });
-      return updated.length ? (await summaries(sql`a.id = ${id}`))[0]! : null;
+      const [before] = await db
+        .select({ title: albums.title })
+        .from(albums)
+        .where(eq(albums.id, id));
+      if (!before) return null;
+      await db.update(albums).set(set).where(eq(albums.id, id));
+      if (set.title !== undefined && set.title !== before.title) await reindexAlbum(id);
+      return (await summaries(sql`a.id = ${id}`))[0]!;
     },
     async remove(id: string) {
-      const r = await db.delete(albums).where(eq(albums.id, id)).returning({ id: albums.id });
-      return r.length > 0;
+      return db.transaction(async (tx) => {
+        const members = await tx.execute<{ item_id: string }>(
+          sql`select item_id from album_items where album_id = ${id}`,
+        );
+        const r = await tx.delete(albums).where(eq(albums.id, id)).returning({ id: albums.id });
+        await refreshSearchText(
+          tx,
+          members.rows.map((m) => m.item_id),
+        );
+        return r.length > 0;
+      });
     },
   };
 }

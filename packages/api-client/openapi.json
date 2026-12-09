@@ -2492,7 +2492,7 @@
     },
     "/api/lists/{view}": {
       "get": {
-        "summary": "A flat list: the Inbox, the Trash, an album or a folder",
+        "summary": "A flat list: the Inbox, the Trash, an album, a folder or search results",
         "tags": ["browse"],
         "parameters": [
           {
@@ -2526,6 +2526,15 @@
           },
           {
             "schema": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "in": "query",
+            "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
               "default": 0,
               "type": "integer",
               "minimum": 0,
@@ -2549,7 +2558,7 @@
           {
             "schema": {
               "type": "string",
-              "enum": ["timeline", "inbox", "trash", "album", "folder"]
+              "enum": ["timeline", "inbox", "trash", "album", "folder", "search"]
             },
             "in": "path",
             "name": "view",
@@ -3058,6 +3067,23 @@
                                   }
                                 },
                                 "required": ["view", "folderId"]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "view": {
+                                    "type": "string",
+                                    "enum": ["search"]
+                                  },
+                                  "q": {
+                                    "type": "string",
+                                    "maxLength": 2000
+                                  },
+                                  "showRejected": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": ["view", "q"]
                               }
                             ]
                           },
@@ -3666,6 +3692,79 @@
           {
             "schema": {
               "default": 10,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "number"
+                          }
+                        },
+                        "required": ["id", "name", "count"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/search/suggest": {
+      "get": {
+        "summary": "Autocomplete values for tag:, person: and album: filters (D5.4)",
+        "tags": ["search"],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["tag", "person", "album"]
+            },
+            "in": "query",
+            "name": "field",
+            "required": true
+          },
+          {
+            "schema": {
+              "default": "",
+              "type": "string",
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "prefix",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 8,
               "type": "integer",
               "minimum": 1,
               "maximum": 50

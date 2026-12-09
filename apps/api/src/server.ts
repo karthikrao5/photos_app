@@ -1,3 +1,4 @@
+import { Queues } from './jobs/queues.ts';
 import { buildApp } from './app.ts';
 import { createBackupApi } from './backups/api.ts';
 import { startBoss } from './jobs/client.ts';
@@ -37,7 +38,12 @@ const app = await buildApp({
     async () => (await getSettings(db, config.TZ)).defaultTimeZone,
   ),
   curation: createCurationApi(db, config.TZ),
-  organize: { albums: createAlbumsService(db), folders: createFoldersService(db) },
+  organize: {
+    albums: createAlbumsService(db, {
+      reindexAlbum: (albumId) => boss.send(Queues.searchReindex, { albumId }),
+    }),
+    folders: createFoldersService(db),
+  },
   photosDirHost: config.PHOTOS_DIR_HOST,
   logger: { level: config.LOG_LEVEL },
   trustProxy: config.TRUST_PROXY,

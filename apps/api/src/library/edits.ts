@@ -12,6 +12,7 @@ import {
 } from './dates.ts';
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import { refreshEffective } from './effective.ts';
+import { refreshSearchText } from './search-index.ts';
 import { type ListQuery, listOrder, listWhere, type Selection } from './lists.ts';
 import { getSettings } from './settings.ts';
 
@@ -387,7 +388,18 @@ async function afterChanges(tx: Tx, changes: Change[], defaultZone: string): Pro
     ...new Set(changes.filter((c) => EFFECTIVE_FIELDS.has(c.field)).map((c) => c.itemId)),
   ];
   if (eff.length) await refreshEffective(tx as unknown as Db, eff, defaultZone);
+  // Search text (D5.4) covers title, caption, place, tags, people and albums.
+  const searchable = changes.filter(
+    (c) => SEARCH_FIELDS.has(c.field) || /^(tag|person|album):/.test(c.field),
+  );
+  if (searchable.length)
+    await refreshSearchText(
+      tx,
+      searchable.map((c) => c.itemId),
+    );
 }
+
+const SEARCH_FIELDS = new Set(['title', 'caption', 'location']);
 
 // ---------------------------------------------------------------------------------------------
 // Undo window (D3.4): the last 30 days or the last 200 operations, whichever covers more.

@@ -150,7 +150,7 @@ export const ItemDetail = z.object({
 });
 export type ItemDetail = z.infer<typeof ItemDetail>;
 
-export const ListView = z.enum(['timeline', 'inbox', 'trash', 'album', 'folder']);
+export const ListView = z.enum(['timeline', 'inbox', 'trash', 'album', 'folder', 'search']);
 
 export const ListResponse = z.object({ items: z.array(GridItem), total: z.number() });
 export type ListResponse = z.infer<typeof ListResponse>;

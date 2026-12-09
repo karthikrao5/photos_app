@@ -12,13 +12,14 @@ import {
 } from '@photos/shared';
 import type { FastifyReply } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { SUGGEST_FIELDS } from '@photos/shared';
 import { z } from 'zod';
 import { EditError, type EditService } from '../library/edits.ts';
 
 export interface CurationApi {
   edits: EditService;
   suggest(
-    kind: 'tags' | 'people',
+    kind: 'tags' | 'people' | 'albums',
     prefix: string,
     limit: number,
   ): Promise<{ id: string; name: string; count: number }[]>;
@@ -148,6 +149,26 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
       async (req) => ({ items: await curation.suggest(kind, req.query.prefix, req.query.limit) }),
     );
   }
+
+  const kindOf = { tag: 'tags', person: 'people', album: 'albums' } as const;
+  app.get(
+    '/search/suggest',
+    {
+      schema: {
+        tags: ['search'],
+        summary: 'Autocomplete values for tag:, person: and album: filters (D5.4)',
+        querystring: z.object({
+          field: z.enum(SUGGEST_FIELDS),
+          prefix: z.string().max(100).default(''),
+          limit: z.coerce.number().int().min(1).max(50).default(8),
+        }),
+        response: { 200: NameSuggestions },
+      },
+    },
+    async (req) => ({
+      items: await curation.suggest(kindOf[req.query.field], req.query.prefix, req.query.limit),
+    }),
+  );
 
   app.get(
     '/settings',

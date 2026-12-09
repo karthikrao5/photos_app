@@ -143,6 +143,13 @@ export const items = pgTable(
     curLat: doublePrecision(),
     curLon: doublePrecision(),
     curPlace: text(),
+
+    /**
+     * Lower-cased words search matches against (D5.4): title, caption, place, tag and people
+     * names, album titles, folder paths. Computed by the photos_search_texts() SQL function
+     * (migration 0007); refreshed by the edit service, album changes and scans.
+     */
+    searchText: text().notNull().default(''),
   },
   (t) => [
     // Timeline order (D5.3): by local capture day, then by moment within the day. Undated last.
@@ -153,6 +160,7 @@ export const items = pgTable(
       .on(t.id)
       .where(sql`${t.inbox} and ${t.trashedAt} is null`),
     index().on(t.missing),
+    index('items_search_trgm_idx').using('gin', sql`${t.searchText} gin_trgm_ops`),
   ],
 );
 

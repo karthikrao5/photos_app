@@ -94,11 +94,13 @@ export const browseRoutes: FastifyPluginAsyncZod<{
     {
       schema: {
         tags: ['browse'],
-        summary: 'A flat list: the Inbox, the Trash, an album or a folder',
+        summary: 'A flat list: the Inbox, the Trash, an album, a folder or search results',
         params: z.object({ view: ListView }),
         querystring: Visibility.extend({
           albumId: z.uuid().optional(),
           folderId: z.uuid().optional(),
+          /** Search query (view=search), in the language of docs/search.md. */
+          q: z.string().max(2000).optional(),
           offset: z.coerce.number().int().min(0).default(0),
           limit: z.coerce.number().int().min(1).max(1000).default(500),
         }),
@@ -107,13 +109,15 @@ export const browseRoutes: FastifyPluginAsyncZod<{
     },
     async (req, reply) => {
       const { view } = req.params;
-      const { showRejected, albumId, folderId, offset, limit } = req.query;
+      const { showRejected, albumId, folderId, q: text, offset, limit } = req.query;
       const q =
         view === 'album'
           ? albumId && { view, albumId, showRejected }
           : view === 'folder'
             ? folderId && { view, folderId, showRejected }
-            : { view, showRejected };
+            : view === 'search'
+              ? { view, q: text ?? '', showRejected }
+              : { view, showRejected };
       if (!q)
         return reply.code(400).send({ error: 'missing_id', message: `${view}Id is required.` });
       return browse.list(q, offset, limit);

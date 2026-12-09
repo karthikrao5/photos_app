@@ -1,0 +1,46 @@
+# Search language
+
+The search box (ADR-0005, D5.4) takes plain words and typed filters. The same language will be used by smart albums (D5.5), so it stays backwards compatible: filters may be added, but existing ones keep their meaning.
+
+Parsing never fails. Anything that isn't a valid filter is treated as plain text, so a typo narrows the search instead of returning an error.
+
+## Plain text
+
+- A word matches when it appears anywhere (partial, case-insensitive) in an item's title, caption, place name, tags, people, album titles or folder path.
+- Every word must match: `beach sunset` finds items matching both.
+- Use quotes for a phrase: `"new year"`.
+- Put `-` in front to exclude: `beach -blurry`.
+
+## Filters
+
+| Filter | Matches |
+| --- | --- |
+| `tag:beach` | Items tagged exactly "beach" (case-insensitive). |
+| `person:Anna` (or `people:`) | Items with that person. |
+| `album:"Japan 2024"` | Items in the album with that exact title. |
+| `folder:2024/Trips` | Items with a file in that folder or any folder under it. `folder:Trips` also matches any folder named "Trips". |
+| `camera:iphone` | Camera make or model contains the text. |
+| `place:kyoto` | Place name contains the text. |
+| `date:2024`, `date:2024-06`, `date:2024-06-15` | Items whose date falls in that year, month or day. |
+| `date:2024-01..2024-03`, `date:2020..`, `date:..2019` | A range; either end may be left open. |
+| `fav` (or `is:fav`) | Favorites. |
+| `rejected` | Rejected items. They are shown even when "Show rejected" is off. |
+| `inbox` | Items in the Inbox. |
+| `missing` | Items whose files are no longer found on the drive. |
+| `undated` | Items with no date. |
+| `has:location` | Items with coordinates. |
+
+Notes:
+
+- Values with spaces need quotes: `album:"Japan 2024"`, `camera:"Pixel 8"`.
+- Any filter can be negated with `-`: `-tag:screenshot`, `-fav`, `-date:2024`.
+- Dates are local calendar dates. An approximate date ("Summer 2024", "the 1990s", ADR-0003) matches when its range overlaps the filter's range.
+- Filter names are case-insensitive. Quoting a flag word (`"fav"`) searches for it as text.
+- Trashed items never appear in search results; rejected items only with `rejected` or when "Show rejected" is on.
+
+## Examples
+
+- `tag:beach date:2023 -person:Anna`
+- `album:"Japan 2024" -fav`
+- `folder:Scans undated`
+- `camera:iphone has:location date:2024-06..2024-08`

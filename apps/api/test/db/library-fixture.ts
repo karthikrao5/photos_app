@@ -15,6 +15,7 @@ export interface PhotoExif {
   offset?: string;
   orientation?: number;
   gps?: boolean;
+  model?: string;
 }
 
 /** A temporary photos folder plus helpers to fill it, scan it and generate thumbnails. */
@@ -41,7 +42,7 @@ export function libraryFixture(db: Db, metadata: MetadataReader) {
       let img = sharp({ create: { width: 40, height: 20, channels: 3, background } }).jpeg();
       if (exif.orientation) img = img.withMetadata({ orientation: exif.orientation });
       img = img.withExifMerge({
-        IFD0: { Make: 'TestCam' },
+        IFD0: { Make: 'TestCam', ...(exif.model ? { Model: exif.model } : {}) },
         IFD2: {
           ...(exif.taken ? { DateTimeOriginal: exif.taken } : {}),
           ...(exif.offset ? { OffsetTimeOriginal: exif.offset } : {}),

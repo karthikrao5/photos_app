@@ -7,6 +7,7 @@ export const Queues = {
   backup: 'backup.run',
   scan: 'scan.run',
   derive: 'derive.generate',
+  searchReindex: 'search.reindex',
 } as const;
 
 type QueueName = (typeof Queues)[keyof typeof Queues];
@@ -26,6 +27,7 @@ const queueOptions: Record<QueueName, Omit<Queue, 'name'>> = {
     retryDelay: 10,
   },
   [Queues.derive]: { retryLimit: 2, retryDelay: 30 },
+  [Queues.searchReindex]: { retryLimit: 3, retryDelay: 30 },
 };
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {

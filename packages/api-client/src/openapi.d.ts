@@ -1537,19 +1537,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A flat list: the Inbox, the Trash, an album or a folder */
+        /** A flat list: the Inbox, the Trash, an album, a folder or search results */
         get: {
             parameters: {
                 query?: {
                     showRejected?: "true" | "false";
                     albumId?: string;
                     folderId?: string;
+                    q?: string;
                     offset?: number;
                     limit?: number;
                 };
                 header?: never;
                 path: {
-                    view: "timeline" | "inbox" | "trash" | "album" | "folder";
+                    view: "timeline" | "inbox" | "trash" | "album" | "folder" | "search";
                 };
                 cookie?: never;
             };
@@ -1785,6 +1786,11 @@ export interface paths {
                                 view: "folder";
                                 /** Format: uuid */
                                 folderId: string;
+                                showRejected?: boolean;
+                            } | {
+                                /** @enum {string} */
+                                view: "search";
+                                q: string;
                                 showRejected?: boolean;
                             };
                             exclude?: string[];
@@ -2124,6 +2130,52 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    prefix?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                id: string;
+                                name: string;
+                                count: number;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/search/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Autocomplete values for tag:, person: and album: filters (D5.4) */
+        get: {
+            parameters: {
+                query: {
+                    field: "tag" | "person" | "album";
                     prefix?: string;
                     limit?: number;
                 };

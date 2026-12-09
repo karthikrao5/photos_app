@@ -83,6 +83,12 @@ export const ListQuery = z.union([
   z.object({ view: z.enum(['timeline', 'inbox', 'trash']), showRejected: z.boolean().optional() }),
   z.object({ view: z.literal('album'), albumId: z.uuid(), showRejected: z.boolean().optional() }),
   z.object({ view: z.literal('folder'), folderId: z.uuid(), showRejected: z.boolean().optional() }),
+  /** Search results (D5.4), in timeline order. */
+  z.object({
+    view: z.literal('search'),
+    q: z.string().max(2000),
+    showRejected: z.boolean().optional(),
+  }),
 ]);
 export type ListQuery = z.infer<typeof ListQuery>;
 

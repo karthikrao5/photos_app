@@ -1,5 +1,7 @@
 import { and, type SQL, sql } from 'drizzle-orm';
 import { items } from '../db/schema.ts';
+import { parseSearch, wantsRejected } from '@photos/shared';
+import { searchWhere } from './search.ts';
 import { visibleItems } from './visibility.ts';
 
 /**
@@ -9,7 +11,8 @@ import { visibleItems } from './visibility.ts';
 export type ListQuery =
   | { view: 'timeline' | 'inbox' | 'trash'; showRejected?: boolean }
   | { view: 'album'; albumId: string; showRejected?: boolean }
-  | { view: 'folder'; folderId: string; showRejected?: boolean };
+  | { view: 'folder'; folderId: string; showRejected?: boolean }
+  | { view: 'search'; q: string; showRejected?: boolean };
 export type ListView = ListQuery['view'];
 
 const inAlbum = (albumId: string) =>
@@ -33,6 +36,12 @@ export function listWhere(q: ListQuery): SQL {
     case 'folder':
       // An item with files in several folders appears in each of them (D5.2, D2.4).
       return and(visibleItems({ showRejected: q.showRejected }), inFolder(q.folderId))!;
+    case 'search': {
+      // Asking for `rejected` shows rejected items even with the switch off.
+      const query = parseSearch(q.q);
+      const showRejected = q.showRejected || wantsRejected(query);
+      return and(visibleItems({ showRejected }), searchWhere(query))!;
+    }
   }
 }
 
@@ -48,6 +57,7 @@ export function listOrder(q: ListQuery): SQL[] {
         sql`${items.id} asc`,
       ];
     case 'timeline':
+    case 'search':
       return [
         sql`${items.effLocalDate} desc nulls last`,
         sql`${items.effSortAt} desc nulls last`,

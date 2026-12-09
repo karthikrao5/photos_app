@@ -19,9 +19,10 @@ type Prompt = null | { kind: 'tag' | 'person' | 'caption' | 'album'; value: stri
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
-/** `set=inbox` (default), `set=album:<id>` or `set=folder:<id>`. */
+/** `set=inbox` (default), `set=album:<id>`, `set=folder:<id>` or `set=search:<query>`. */
 function parseSet(set: string): FlatQuery | null {
   if (set === 'inbox') return { view: 'inbox' };
+  if (set.startsWith('search:')) return { view: 'search', q: set.slice('search:'.length) };
   const [kind, id] = set.split(':');
   if (kind === 'album' && id && UUID.test(id)) return { view: 'album', albumId: id };
   if (kind === 'folder' && id && UUID.test(id)) return { view: 'folder', folderId: id };
@@ -31,6 +32,7 @@ function parseSet(set: string): FlatQuery | null {
 function backHref(q: FlatQuery | null): string {
   if (q?.view === 'album') return `/albums/${q.albumId}`;
   if (q?.view === 'folder') return `/folders?id=${q.folderId}`;
+  if (q?.view === 'search') return `/search?q=${encodeURIComponent(q.q)}`;
   return '/inbox';
 }
 
@@ -196,7 +198,7 @@ export function Triage() {
             <h2>That&apos;s everything</h2>
             <p className="muted">
               {query.view !== 'inbox'
-                ? `You reached the end of this ${query.view}.`
+                ? `You reached the end of ${query.view === 'search' ? 'the results' : `this ${query.view}`}.`
                 : counts?.inbox
                   ? `${counts.inbox.toLocaleString()} still in the Inbox.`
                   : 'The Inbox is empty.'}

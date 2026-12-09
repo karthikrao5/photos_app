@@ -12,6 +12,7 @@ import {
   scanRuns,
 } from '../db/schema.ts';
 import { refreshEffective } from './effective.ts';
+import { refreshSearchText } from './search-index.ts';
 import { EMPTY_EXTRACTED, type Extracted, type MetadataReader } from './extract.ts';
 import { classifyByName, type ImageFormat, sniffFormat } from './formats.ts';
 import { isSkippedName, type Source } from './source.ts';
@@ -586,6 +587,7 @@ async function reconcile(deps: ScanDeps, runId: string, checkpoint: () => Promis
   });
   await addCounters(db, runId, counters);
   await refreshEffective(db, [...affected], deps.defaultZone);
+  await refreshSearchText(db, affected);
 }
 
 async function addCounters(db: Db, runId: string, delta: Record<string, number>) {
