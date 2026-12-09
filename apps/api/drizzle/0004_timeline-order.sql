@@ -1,0 +1,2 @@
+DROP INDEX "items_timeline_idx";--> statement-breakpoint
+CREATE INDEX "items_timeline_idx" ON "items" USING btree ("eff_local_date" DESC NULLS LAST,"eff_sort_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "items"."trashed_at" is null;

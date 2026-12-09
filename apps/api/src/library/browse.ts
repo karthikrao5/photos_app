@@ -1,0 +1,258 @@
+import type { ReadStream } from 'node:fs';
+import { createReadStream } from 'node:fs';
+import { mkdir, rename } from 'node:fs/promises';
+import path from 'node:path';
+import type { GridItem, ItemDetail, TimelineIndex } from '@photos/shared';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import type { Db } from '../db/client.ts';
+import { derivatives, extractedMetadata, fileEvents, files, items } from '../db/schema.ts';
+import { derivedPath, fileExists, openImage } from './derive.ts';
+import type { Source } from './source.ts';
+import { type VisibilityOptions, visibleItems } from './visibility.ts';
+
+export type OriginalResult =
+  | { ok: true; rel: string; size: number; format: 'jpeg' | 'png' | 'heic'; hash: string }
+  | { ok: false; reason: 'not_found' | 'file_missing' | 'source_unavailable' };
+
+export interface BrowseApi {
+  timelineIndex(opts: VisibilityOptions): Promise<TimelineIndex>;
+  /** All items on days from `from` back to `to` (inclusive, newest first). */
+  timelineDays(from: string, to: string, opts: VisibilityOptions): Promise<GridItem[]>;
+  undated(offset: number, limit: number, opts: VisibilityOptions): Promise<GridItem[]>;
+  item(id: string): Promise<ItemDetail | null>;
+  /** Absolute path of a generated image, or its status if not ready. */
+  derivative(
+    hash: string,
+    kind: 'thumb' | 'preview',
+  ): Promise<{ path: string } | { status: 'pending' | 'failed' | 'unknown' }>;
+  original(itemId: string): Promise<OriginalResult>;
+  openOriginal(rel: string, range?: { start: number; end: number }): ReadStream;
+  /** Full-size JPEG for formats browsers can't show (HEIC), generated on first request. */
+  fullJpeg(hash: string, file: { path: string; format: string }): Promise<string>;
+  openDerived(absPath: string, range?: { start: number; end: number }): ReadStream;
+}
+
+/** Timeline order (D5.3): local day, then moment within the day; undated last. */
+const timelineOrder = [
+  sql`${items.effLocalDate} desc nulls last`,
+  sql`${items.effSortAt} desc nulls last`,
+  desc(items.id),
+];
+
+export function createBrowseApi(db: Db, source: Source, dataDir: string): BrowseApi {
+  const gridSelect = {
+    id: items.id,
+    hash: files.contentHash,
+    thumbStatus: derivatives.status,
+    width: derivatives.width,
+    height: derivatives.height,
+    localDate: items.effLocalDate,
+    sortAt: items.effSortAt,
+    precision: items.effDatePrecision,
+    label: items.effDateLabel,
+    missing: items.missing,
+    inbox: items.inbox,
+  };
+  const gridBase = () =>
+    db
+      .select(gridSelect)
+      .from(items)
+      .leftJoin(files, eq(files.id, items.primaryFileId))
+      .leftJoin(
+        derivatives,
+        and(eq(derivatives.contentHash, files.contentHash), eq(derivatives.kind, 'thumb')),
+      );
+  type Row = Awaited<ReturnType<ReturnType<typeof gridBase>['execute']>>[number];
+  const toGrid = (r: Row): GridItem => ({
+    id: r.id,
+    hash: r.hash,
+    thumbReady: r.thumbStatus === 'ready',
+    width: r.width,
+    height: r.height,
+    localDate: r.localDate,
+    sortAt: r.sortAt?.toISOString() ?? null,
+    precision: r.precision,
+    label: r.label,
+    missing: r.missing,
+    inbox: r.inbox,
+  });
+
+  return {
+    async timelineIndex(opts) {
+      const rows = await db
+        .select({ day: items.effLocalDate, n: sql<number>`count(*)::int` })
+        .from(items)
+        .where(visibleItems(opts))
+        .groupBy(items.effLocalDate)
+        .orderBy(sql`${items.effLocalDate} desc nulls last`);
+      let undated = 0;
+      const days: { day: string; count: number }[] = [];
+      for (const r of rows) {
+        if (r.day === null) undated = r.n;
+        else days.push({ day: r.day, count: r.n });
+      }
+      return { days, undated, total: days.reduce((a, d) => a + d.count, undated) };
+    },
+
+    async timelineDays(from, to, opts) {
+      const rows = await gridBase()
+        .where(and(visibleItems(opts), sql`${items.effLocalDate} between ${to} and ${from}`))
+        .orderBy(...timelineOrder)
+        .limit(10_000);
+      return rows.map(toGrid);
+    },
+
+    async undated(offset, limit, opts) {
+      const rows = await gridBase()
+        .where(and(visibleItems(opts), isNull(items.effLocalDate)))
+        .orderBy(desc(items.createdAt), desc(items.id))
+        .offset(offset)
+        .limit(limit);
+      return rows.map(toGrid);
+    },
+
+    async item(id) {
+      const [it] = await db.select().from(items).where(eq(items.id, id));
+      if (!it) return null;
+      const fileRows = await db
+        .select()
+        .from(files)
+        .where(eq(files.itemId, id))
+        .orderBy(asc(files.role), asc(files.path));
+      const primary = fileRows.find((f) => f.id === it.primaryFileId) ?? fileRows[0];
+      const [ex] = primary
+        ? await db.select().from(extractedMetadata).where(eq(extractedMetadata.fileId, primary.id))
+        : [];
+      const [preview] = primary
+        ? await db
+            .select({ status: derivatives.status })
+            .from(derivatives)
+            .where(
+              and(
+                eq(derivatives.contentHash, primary.contentHash),
+                eq(derivatives.kind, 'preview'),
+              ),
+            )
+        : [];
+      const events = await db
+        .select()
+        .from(fileEvents)
+        .where(eq(fileEvents.itemId, id))
+        .orderBy(desc(fileEvents.at))
+        .limit(50);
+      return {
+        id: it.id,
+        hash: primary?.contentHash ?? null,
+        previewReady: preview?.status === 'ready',
+        inbox: it.inbox,
+        missing: it.missing,
+        reviewedAt: it.reviewedAt?.toISOString() ?? null,
+        trashedAt: it.trashedAt?.toISOString() ?? null,
+        createdAt: it.createdAt.toISOString(),
+        effective: {
+          sortAt: it.effSortAt?.toISOString() ?? null,
+          localDate: it.effLocalDate,
+          precision: it.effDatePrecision,
+          label: it.effDateLabel,
+          lat: it.effLat,
+          lon: it.effLon,
+          place: it.effPlace,
+        },
+        extracted: ex
+          ? {
+              takenLocal: ex.takenLocal,
+              takenOffsetMinutes: ex.takenOffsetMinutes,
+              lat: ex.lat,
+              lon: ex.lon,
+              make: ex.make,
+              model: ex.model,
+              lens: ex.lens,
+              width: ex.width,
+              height: ex.height,
+              orientation: ex.orientation,
+              raw: (ex.raw ?? {}) as Record<string, unknown>,
+            }
+          : null,
+        files: fileRows.map((f) => ({
+          id: f.id,
+          path: f.path,
+          role: f.role,
+          format: f.format,
+          size: f.size,
+          missingSince: f.missingSince?.toISOString() ?? null,
+        })),
+        events: events.map((e) => ({
+          kind: e.kind,
+          at: e.at.toISOString(),
+          details: (e.details ?? {}) as Record<string, unknown>,
+        })),
+      };
+    },
+
+    async derivative(hash, kind) {
+      const [row] = await db
+        .select({ status: derivatives.status })
+        .from(derivatives)
+        .where(and(eq(derivatives.contentHash, hash), eq(derivatives.kind, kind)));
+      if (!row) return { status: 'unknown' };
+      if (row.status !== 'ready') return { status: row.status };
+      const p = derivedPath(dataDir, hash, kind);
+      return (await fileExists(p)) ? { path: p } : { status: 'pending' };
+    },
+
+    async original(itemId) {
+      const [row] = await db
+        .select({
+          path: files.path,
+          size: files.size,
+          format: files.format,
+          hash: files.contentHash,
+          missing: files.missingSince,
+        })
+        .from(items)
+        .innerJoin(files, eq(files.id, items.primaryFileId))
+        .where(eq(items.id, itemId));
+      if (!row) return { ok: false, reason: 'not_found' };
+      if (row.missing) return { ok: false, reason: 'file_missing' };
+      try {
+        const st = await source.stat(row.path);
+        return { ok: true, rel: row.path, size: st.size, format: row.format, hash: row.hash };
+      } catch {
+        return {
+          ok: false,
+          reason: (await source.isAvailable()) ? 'file_missing' : 'source_unavailable',
+        };
+      }
+    },
+
+    openOriginal: (rel, range) => source.openRead(rel, range),
+
+    async fullJpeg(hash, file) {
+      const out = derivedPath(dataDir, hash, 'full');
+      if (await fileExists(out)) return out;
+      const opened = await openImage(source, file, dataDir);
+      try {
+        await mkdir(path.dirname(out), { recursive: true });
+        const tmp = `${out}.${process.pid}.${Date.now()}.tmp`;
+        const info = await opened.image.jpeg({ quality: 90 }).toFile(tmp);
+        await rename(tmp, out);
+        await db
+          .insert(derivatives)
+          .values({
+            contentHash: hash,
+            kind: 'full',
+            status: 'ready',
+            width: info.width,
+            height: info.height,
+            bytes: info.size,
+          })
+          .onConflictDoNothing();
+        return out;
+      } finally {
+        await opened.cleanup();
+      }
+    },
+
+    openDerived: (absPath, range) => createReadStream(absPath, range),
+  };
+}

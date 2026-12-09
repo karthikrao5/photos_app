@@ -9,7 +9,9 @@ import sharp, { type Exif } from 'sharp';
  * that must be ignored (video, text).
  */
 const out = process.argv[2];
-if (!out) throw new Error('usage: make-fixtures.ts <folder>');
+if (!out) throw new Error('usage: make-fixtures.ts <folder> [--bulk N]');
+const bulkArg = process.argv.indexOf('--bulk');
+const bulk = bulkArg > 0 ? Number(process.argv[bulkArg + 1]) : 0;
 
 const jpeg = (color: string, exif: Exif, orientation?: number) => {
   let img = sharp({ create: { width: 64, height: 40, channels: 3, background: color } }).jpeg();
@@ -44,4 +46,17 @@ await copyFile(
 await copyFile(path.join(out, '2024/Japan/kyoto.jpg'), path.join(out, 'Backup/kyoto-copy.jpg'));
 await writeFile(path.join(out, '2024/clip.mov'), 'not a real video');
 await writeFile(path.join(out, 'notes.txt'), 'not a photo');
+// --bulk N: N more dated photos, one every 3 days going back from 2023-12-31, for scrolling.
+if (bulk > 0) {
+  await mkdir(path.join(out, 'Bulk'), { recursive: true });
+  const base = Date.UTC(2023, 11, 31, 12);
+  for (let i = 0; i < bulk; i++) {
+    const d = new Date(base - i * 3 * 86_400_000);
+    const stamp = d.toISOString().slice(0, 19).replace('T', ' ').replaceAll('-', ':');
+    const hue = (i * 47) % 360;
+    await jpeg(`hsl(${hue}, 60%, 55%)`, { IFD2: { DateTimeOriginal: stamp } }).toFile(
+      path.join(out, 'Bulk', `bulk-${String(i).padStart(4, '0')}.jpg`),
+    );
+  }
+}
 console.log(`fixtures written to ${out}`);

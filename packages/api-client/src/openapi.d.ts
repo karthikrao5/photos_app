@@ -1068,6 +1068,283 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/timeline/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Item counts per local day, for laying out the timeline and its scrubber (D5.3) */
+        get: {
+            parameters: {
+                query?: {
+                    showRejected?: "true" | "false";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            days: {
+                                day: string;
+                                count: number;
+                            }[];
+                            undated: number;
+                            total: number;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timeline/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Items from day `from` back to day `to` (inclusive), in timeline order */
+        get: {
+            parameters: {
+                query: {
+                    showRejected?: "true" | "false";
+                    from: string;
+                    to: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                id: string;
+                                hash: string | null;
+                                thumbReady: boolean;
+                                width: number | null;
+                                height: number | null;
+                                localDate: string | null;
+                                /** Format: date-time */
+                                sortAt: string | null;
+                                /** @enum {string|null} */
+                                precision: "exact" | "day" | "month" | "season" | "year" | "decade" | null;
+                                label: string | null;
+                                missing: boolean;
+                                inbox: boolean;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timeline/undated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Undated items (D3.3), newest indexed first */
+        get: {
+            parameters: {
+                query?: {
+                    showRejected?: "true" | "false";
+                    offset?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                id: string;
+                                hash: string | null;
+                                thumbReady: boolean;
+                                width: number | null;
+                                height: number | null;
+                                localDate: string | null;
+                                /** Format: date-time */
+                                sortAt: string | null;
+                                /** @enum {string|null} */
+                                precision: "exact" | "day" | "month" | "season" | "year" | "decade" | null;
+                                label: string | null;
+                                missing: boolean;
+                                inbox: boolean;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One item with files, extracted and effective metadata, and file history */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            hash: string | null;
+                            previewReady: boolean;
+                            inbox: boolean;
+                            missing: boolean;
+                            /** Format: date-time */
+                            reviewedAt: string | null;
+                            /** Format: date-time */
+                            trashedAt: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            effective: {
+                                /** Format: date-time */
+                                sortAt: string | null;
+                                localDate: string | null;
+                                /** @enum {string|null} */
+                                precision: "exact" | "day" | "month" | "season" | "year" | "decade" | null;
+                                label: string | null;
+                                lat: number | null;
+                                lon: number | null;
+                                place: string | null;
+                            };
+                            extracted: {
+                                takenLocal: string | null;
+                                takenOffsetMinutes: number | null;
+                                lat: number | null;
+                                lon: number | null;
+                                make: string | null;
+                                model: string | null;
+                                lens: string | null;
+                                width: number | null;
+                                height: number | null;
+                                orientation: number | null;
+                                raw: {
+                                    [key: string]: unknown;
+                                };
+                            } | null;
+                            files: {
+                                id: string;
+                                path: string;
+                                /** @enum {string} */
+                                role: "primary" | "duplicate";
+                                /** @enum {string} */
+                                format: "jpeg" | "heic" | "png";
+                                size: number;
+                                /** Format: date-time */
+                                missingSince: string | null;
+                            }[];
+                            events: {
+                                /** @enum {string} */
+                                kind: "added" | "changed" | "moved" | "missing" | "reappeared" | "duplicate";
+                                /** Format: date-time */
+                                at: string;
+                                details: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {

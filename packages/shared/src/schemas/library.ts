@@ -53,3 +53,88 @@ export const LibraryStats = z.object({
   thumbnails: z.object({ pending: z.number(), ready: z.number(), failed: z.number() }),
 });
 export type LibraryStats = z.infer<typeof LibraryStats>;
+
+export const DatePrecision = z.enum(['exact', 'day', 'month', 'season', 'year', 'decade']);
+
+/** One cell in any grid (timeline, inbox, album, folder, search). */
+export const GridItem = z.object({
+  id: z.string(),
+  /** Content hash of the primary file: thumbnails are served by hash (immutable). */
+  hash: z.string().nullable(),
+  thumbReady: z.boolean(),
+  width: z.number().nullable(),
+  height: z.number().nullable(),
+  localDate: z.string().nullable(),
+  sortAt: z.iso.datetime().nullable(),
+  precision: DatePrecision.nullable(),
+  /** Approximate dates are displayed as entered, e.g. "Summer 1985" (D3.3). */
+  label: z.string().nullable(),
+  missing: z.boolean(),
+  inbox: z.boolean(),
+});
+export type GridItem = z.infer<typeof GridItem>;
+
+/** Per-day counts for the whole timeline, so the client can lay it out before loading items. */
+export const TimelineIndex = z.object({
+  days: z.array(z.object({ day: z.string(), count: z.number() })),
+  undated: z.number(),
+  total: z.number(),
+});
+export type TimelineIndex = z.infer<typeof TimelineIndex>;
+
+export const ItemsResponse = z.object({ items: z.array(GridItem) });
+export type ItemsResponse = z.infer<typeof ItemsResponse>;
+
+export const ItemFile = z.object({
+  id: z.string(),
+  path: z.string(),
+  role: z.enum(['primary', 'duplicate']),
+  format: z.enum(['jpeg', 'heic', 'png']),
+  size: z.number(),
+  missingSince: z.iso.datetime().nullable(),
+});
+
+export const ExtractedMetadata = z.object({
+  takenLocal: z.string().nullable(),
+  takenOffsetMinutes: z.number().nullable(),
+  lat: z.number().nullable(),
+  lon: z.number().nullable(),
+  make: z.string().nullable(),
+  model: z.string().nullable(),
+  lens: z.string().nullable(),
+  width: z.number().nullable(),
+  height: z.number().nullable(),
+  orientation: z.number().nullable(),
+  raw: z.record(z.string(), z.unknown()),
+});
+
+export const ItemEvent = z.object({
+  kind: z.enum(['added', 'changed', 'moved', 'missing', 'reappeared', 'duplicate']),
+  at: z.iso.datetime(),
+  details: z.record(z.string(), z.unknown()),
+});
+
+/** Everything the viewer's info panel and the detail panel show (D4.4). */
+export const ItemDetail = z.object({
+  id: z.string(),
+  hash: z.string().nullable(),
+  previewReady: z.boolean(),
+  inbox: z.boolean(),
+  missing: z.boolean(),
+  reviewedAt: z.iso.datetime().nullable(),
+  trashedAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  effective: z.object({
+    sortAt: z.iso.datetime().nullable(),
+    localDate: z.string().nullable(),
+    precision: DatePrecision.nullable(),
+    label: z.string().nullable(),
+    lat: z.number().nullable(),
+    lon: z.number().nullable(),
+    place: z.string().nullable(),
+  }),
+  extracted: ExtractedMetadata.nullable(),
+  files: z.array(ItemFile),
+  events: z.array(ItemEvent),
+});
+export type ItemDetail = z.infer<typeof ItemDetail>;

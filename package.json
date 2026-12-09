@@ -19,7 +19,8 @@
     "db:up": "mkdir -p .dev-data/photos .dev-data/data .dev-data/backups && POSTGRES_PASSWORD=photos PHOTOS_DIR=./.dev-data/photos BACKUPS_DIR=./.dev-data/backups COMPOSE_PROFILES=db docker compose -p photos-dev -f docker-compose.yml -f docker-compose.dev.yml up -d --wait db",
     "db:down": "POSTGRES_PASSWORD=photos PHOTOS_DIR=./.dev-data/photos BACKUPS_DIR=./.dev-data/backups COMPOSE_PROFILES=db docker compose -p photos-dev -f docker-compose.yml -f docker-compose.dev.yml down",
     "test:db": "pnpm --filter @photos/api test:db",
-    "smoke": "scripts/smoke.sh"
+    "smoke": "scripts/smoke.sh",
+    "check": "scripts/check.sh"
   },
   "devDependencies": {
     "prettier": "^3.10.2",

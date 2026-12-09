@@ -128,8 +128,9 @@ export const items = pgTable(
     effPlace: text(),
   },
   (t) => [
+    // Timeline order (D5.3): by local capture day, then by moment within the day. Undated last.
     index('items_timeline_idx')
-      .on(t.effSortAt.desc().nullsLast(), t.id.desc())
+      .on(t.effLocalDate.desc().nullsLast(), t.effSortAt.desc().nullsLast(), t.id.desc())
       .where(sql`${t.trashedAt} is null`),
     index('items_inbox_idx')
       .on(t.id)

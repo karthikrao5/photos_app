@@ -14,6 +14,21 @@ const app = await buildApp({
   config: { APP_VERSION: 'dev', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' },
   checks: { database: unused, workerHeartbeat: unused, pathAccess: unused, backup: unused },
   backups: { get: unused, request: unused },
+  browse: {
+    timelineIndex: unused,
+    timelineDays: unused,
+    undated: unused,
+    item: unused,
+    derivative: unused,
+    original: unused,
+    openOriginal: () => {
+      throw new Error('unused');
+    },
+    fullJpeg: unused,
+    openDerived: () => {
+      throw new Error('unused');
+    },
+  },
   library: {
     startScan: unused,
     pauseScan: unused,

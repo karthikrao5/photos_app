@@ -5,6 +5,7 @@ import type { OwnerStore } from '../src/auth/owner.ts';
 import { SESSION_IDLE_TTL_MS, type Session, type SessionStore } from '../src/auth/sessions.ts';
 import type { BackupApi } from '../src/routes/backups.ts';
 import type { LibraryApi } from '../src/routes/library.ts';
+import type { BrowseApi } from '../src/library/browse.ts';
 import type { SystemChecks } from '../src/system/checks.ts';
 
 export const testConfig = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' };
@@ -89,6 +90,24 @@ export function unavailableLibraryApi(): LibraryApi {
   };
 }
 
+export function unavailableBrowseApi(): BrowseApi {
+  const no = () => Promise.reject(new Error('browse not available in this test'));
+  const throws = () => {
+    throw new Error('browse not available in this test');
+  };
+  return {
+    timelineIndex: no,
+    timelineDays: no,
+    undated: no,
+    item: no,
+    derivative: no,
+    original: no,
+    openOriginal: throws,
+    fullJpeg: no,
+    openDerived: throws,
+  };
+}
+
 /** In-memory backups API: `queued` is true while a requested backup hasn't "run". */
 export function memoryBackupApi(): BackupApi & { queued: boolean } {
   return {
@@ -130,6 +149,7 @@ export async function buildTestApp(
     ...overrides,
     backups: overrides.backups ?? memoryBackupApi(),
     library: overrides.library ?? unavailableLibraryApi(),
+    browse: overrides.browse ?? unavailableBrowseApi(),
     auth: {
       sessions,
       loginMethod: passwordLoginMethod({
