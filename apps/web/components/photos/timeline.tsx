@@ -4,6 +4,7 @@ import type { TimelineIndex } from '@photos/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLibraryVersion } from '@/components/toasts';
 import { api } from '@/lib/browser-api';
 import { formatDay } from '@/lib/dates';
 import { HEADER_HEIGHT, UNDATED } from '@/lib/timeline-layout';
@@ -57,6 +58,17 @@ export function Timeline() {
   const columns = Math.max(1, Math.floor((width + GAP) / (target + GAP)));
   const cell = width > 0 ? Math.floor((width - GAP * (columns - 1)) / columns) : target;
   const tl = useTimeline(index.data, columns, cell);
+
+  // After edits, reload — but not while the viewer is open, so photos don't move under it.
+  const { version } = useLibraryVersion();
+  const seenVersion = useRef(version);
+  const { refetch } = index;
+  const { reset } = tl;
+  useEffect(() => {
+    if (open !== null || version === seenVersion.current) return;
+    seenVersion.current = version;
+    void refetch().then(() => reset());
+  }, [version, open, refetch, reset]);
   const rows = tl.layout?.rows ?? [];
 
   const virtualizer = useVirtualizer({

@@ -14,6 +14,7 @@ import { startBoss } from './jobs/client.ts';
 import { Queues } from './jobs/queues.ts';
 import { enqueueDerivatives } from './library/api.ts';
 import { generateDerivatives } from './library/derive.ts';
+import { getSettings } from './library/settings.ts';
 import { runScan } from './library/scanner.ts';
 import { createMetadataReader } from './library/extract.ts';
 import { createSource } from './library/source.ts';
@@ -74,7 +75,11 @@ const scanDeps = {
   },
 };
 await boss.work<{ runId: string }>(Queues.scan, async ([job]) => {
-  if (job) await runScan(scanDeps, job.data.runId);
+  if (job) {
+    // Read the library's default zone at scan time: it can change in Settings (R3).
+    const { defaultTimeZone } = await getSettings(db, config.TZ);
+    await runScan({ ...scanDeps, defaultZone: defaultTimeZone }, job.data.runId);
+  }
 });
 await boss.work<{ hash: string }>(
   Queues.derive,

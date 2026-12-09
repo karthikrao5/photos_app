@@ -1155,6 +1155,8 @@ export interface paths {
                                 label: string | null;
                                 missing: boolean;
                                 inbox: boolean;
+                                favorite: boolean;
+                                rejected: boolean;
                             }[];
                         };
                     };
@@ -1223,6 +1225,8 @@ export interface paths {
                                 label: string | null;
                                 missing: boolean;
                                 inbox: boolean;
+                                favorite: boolean;
+                                rejected: boolean;
                             }[];
                         };
                     };
@@ -1274,7 +1278,35 @@ export interface paths {
                             trashedAt: string | null;
                             /** Format: date-time */
                             createdAt: string;
+                            curated: {
+                                title: string | null;
+                                caption: string | null;
+                                favorite: boolean;
+                                rejected: boolean;
+                                tags: {
+                                    id: string;
+                                    name: string;
+                                }[];
+                                people: {
+                                    id: string;
+                                    name: string;
+                                }[];
+                                date: {
+                                    /** @enum {string} */
+                                    precision: "exact" | "day" | "month" | "season" | "year" | "decade";
+                                    local: string;
+                                    end: string;
+                                    label: string | null;
+                                } | null;
+                                timeZone: string | null;
+                                location: {
+                                    lat: number | null;
+                                    lon: number | null;
+                                    place: string | null;
+                                } | null;
+                            };
                             effective: {
+                                timeZone: string;
                                 /** Format: date-time */
                                 sortAt: string | null;
                                 localDate: string | null;
@@ -1342,7 +1374,672 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** Edit one item; the change is one operation in the history */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        set?: {
+                            title?: string | null;
+                            caption?: string | null;
+                            favorite?: boolean;
+                            rejected?: boolean;
+                            date?: ({
+                                /** @enum {string} */
+                                precision: "exact";
+                                local: string;
+                                label?: string;
+                            } | {
+                                /** @enum {string} */
+                                precision: "day";
+                                date: string;
+                                label?: string;
+                            } | {
+                                /** @enum {string} */
+                                precision: "month";
+                                year: number;
+                                month: number;
+                                label?: string;
+                            } | {
+                                /** @enum {string} */
+                                precision: "season";
+                                year: number;
+                                /** @enum {string} */
+                                season: "spring" | "summer" | "autumn" | "winter";
+                                label?: string;
+                            } | {
+                                /** @enum {string} */
+                                precision: "year";
+                                year: number;
+                                label?: string;
+                            } | {
+                                /** @enum {string} */
+                                precision: "decade";
+                                year: number;
+                                label?: string;
+                            }) | null;
+                            timeZone?: string | null;
+                            location?: {
+                                lat: number | null;
+                                lon: number | null;
+                                place: string | null;
+                            } | null;
+                        };
+                        revert?: ("date" | "timeZone" | "location")[];
+                        addTags?: string[];
+                        removeTags?: string[];
+                        addPeople?: string[];
+                        removePeople?: string[];
+                        shiftMinutes?: number;
+                        markReviewed?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            operation: {
+                                id: string;
+                                kind: string;
+                                summary: string;
+                                itemCount: number;
+                                /** Format: date-time */
+                                createdAt: string;
+                                undoOf: string | null;
+                                undoable: boolean;
+                                undone: boolean;
+                            } | null;
+                            affected: number;
+                            skipped: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                            conflicts?: {
+                                itemId: string;
+                                field: string;
+                                operationId: string;
+                                summary: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/edits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Edit many items at once; a bulk change is one operation (D3.4) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        set?: {
+                            title?: string | null;
+                            caption?: string | null;
+                            favorite?: boolean;
+                            rejected?: boolean;
+                            date?: ({
+                                /** @enum {string} */
+                                precision: "exact";
+                                local: string;
+                                label?: string;
+                            } | {
+                                /** @enum {string} */
+                                precision: "day";
+                                date: string;
+                                label?: string;
+                            } | {
+                                /** @enum {string} */
+                                precision: "month";
+                                year: number;
+                                month: number;
+                                label?: string;
+                            } | {
+                                /** @enum {string} */
+                                precision: "season";
+                                year: number;
+                                /** @enum {string} */
+                                season: "spring" | "summer" | "autumn" | "winter";
+                                label?: string;
+                            } | {
+                                /** @enum {string} */
+                                precision: "year";
+                                year: number;
+                                label?: string;
+                            } | {
+                                /** @enum {string} */
+                                precision: "decade";
+                                year: number;
+                                label?: string;
+                            }) | null;
+                            timeZone?: string | null;
+                            location?: {
+                                lat: number | null;
+                                lon: number | null;
+                                place: string | null;
+                            } | null;
+                        };
+                        revert?: ("date" | "timeZone" | "location")[];
+                        addTags?: string[];
+                        removeTags?: string[];
+                        addPeople?: string[];
+                        removePeople?: string[];
+                        shiftMinutes?: number;
+                        markReviewed?: boolean;
+                        selection: {
+                            ids: string[];
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            operation: {
+                                id: string;
+                                kind: string;
+                                summary: string;
+                                itemCount: number;
+                                /** Format: date-time */
+                                createdAt: string;
+                                undoOf: string | null;
+                                undoable: boolean;
+                                undone: boolean;
+                            } | null;
+                            affected: number;
+                            skipped: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                            conflicts?: {
+                                itemId: string;
+                                field: string;
+                                operationId: string;
+                                summary: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/edits/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo an operation; refused if a later change touched the same values */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            operation: {
+                                id: string;
+                                kind: string;
+                                summary: string;
+                                itemCount: number;
+                                /** Format: date-time */
+                                createdAt: string;
+                                undoOf: string | null;
+                                undoable: boolean;
+                                undone: boolean;
+                            } | null;
+                            affected: number;
+                            skipped: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                            conflicts?: {
+                                itemId: string;
+                                field: string;
+                                operationId: string;
+                                summary: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/edits/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent operations, newest first */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            operations: {
+                                id: string;
+                                kind: string;
+                                summary: string;
+                                itemCount: number;
+                                /** Format: date-time */
+                                createdAt: string;
+                                undoOf: string | null;
+                                undoable: boolean;
+                                undone: boolean;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An item's edit history, newest first */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            edits: {
+                                operation: {
+                                    id: string;
+                                    kind: string;
+                                    summary: string;
+                                    itemCount: number;
+                                    /** Format: date-time */
+                                    createdAt: string;
+                                    undoOf: string | null;
+                                    undoable: boolean;
+                                    undone: boolean;
+                                };
+                                changes: {
+                                    field: string;
+                                    label: string | null;
+                                    old: unknown;
+                                    new: unknown;
+                                }[];
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Autocomplete tags, most used first */
+        get: {
+            parameters: {
+                query?: {
+                    prefix?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                id: string;
+                                name: string;
+                                count: number;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Autocomplete people, most used first */
+        get: {
+            parameters: {
+                query?: {
+                    prefix?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                id: string;
+                                name: string;
+                                count: number;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Library settings */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            defaultTimeZone: string;
+                            /** @enum {string} */
+                            hemisphere: "north" | "south";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change library settings (default time zone, hemisphere for seasons) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        defaultTimeZone?: string;
+                        /** @enum {string} */
+                        hemisphere?: "north" | "south";
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            defaultTimeZone: string;
+                            /** @enum {string} */
+                            hemisphere: "north" | "south";
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
         trace?: never;
     };
 }

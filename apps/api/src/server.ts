@@ -3,6 +3,8 @@ import { createBackupApi } from './backups/api.ts';
 import { startBoss } from './jobs/client.ts';
 import { createLibraryApi } from './library/api.ts';
 import { createBrowseApi } from './library/browse.ts';
+import { createCurationApi } from './library/curation.ts';
+import { getSettings } from './library/settings.ts';
 import { createSource } from './library/source.ts';
 import { createLoginMethod } from './auth/index.ts';
 import { createOwnerStore } from './auth/owner.ts';
@@ -27,7 +29,13 @@ const app = await buildApp({
   },
   backups: createBackupApi(db, boss, config),
   library: createLibraryApi(db, boss, config.DATA_DIR),
-  browse: createBrowseApi(db, createSource(config.PHOTOS_SOURCE_DIR), config.DATA_DIR),
+  browse: createBrowseApi(
+    db,
+    createSource(config.PHOTOS_SOURCE_DIR),
+    config.DATA_DIR,
+    async () => (await getSettings(db, config.TZ)).defaultTimeZone,
+  ),
+  curation: createCurationApi(db, config.TZ),
   logger: { level: config.LOG_LEVEL },
   trustProxy: config.TRUST_PROXY,
 });

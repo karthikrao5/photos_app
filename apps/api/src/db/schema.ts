@@ -15,6 +15,7 @@ import {
   smallint,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -126,6 +127,22 @@ export const items = pgTable(
     effLat: doublePrecision(),
     effLon: doublePrecision(),
     effPlace: text(),
+
+    // Curated metadata (ADR-0003, D3.2). Written only by the edit service (library/edits.ts).
+    title: text(),
+    caption: text(),
+    favorite: boolean().notNull().default(false),
+    rejected: boolean().notNull().default(false),
+    /** Date override. Null precision = no override. Local (wall-clock) times, no time zone. */
+    curDatePrecision: datePrecision(),
+    curLocalTime: timestamp({ mode: 'string', precision: 3 }),
+    curRangeEnd: timestamp({ mode: 'string', precision: 3 }),
+    curDateLabel: text(),
+    /** IANA zone name or fixed offset like "+05:30". */
+    curTimeZone: text(),
+    curLat: doublePrecision(),
+    curLon: doublePrecision(),
+    curPlace: text(),
   },
   (t) => [
     // Timeline order (D5.3): by local capture day, then by moment within the day. Undated last.
@@ -295,4 +312,93 @@ export const derivatives = pgTable(
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.contentHash, t.kind] }), index().on(t.status)],
+);
+
+/** Library settings (plan R3, R4): key/value, edited in Settings. */
+export const settings = pgTable('settings', {
+  key: text().primaryKey(),
+  value: jsonb().notNull(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Flat tags (D3.2). Unique ignoring case; the first spelling entered is kept. */
+export const tags = pgTable(
+  'tags',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    name: text().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('tags_name_key').on(sql`lower(${t.name})`)],
+);
+
+export const itemTags = pgTable(
+  'item_tags',
+  {
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: 'cascade' }),
+    tagId: uuid()
+      .notNull()
+      .references(() => tags.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.tagId] }), index().on(t.tagId)],
+);
+
+/** People (D3.2): a separate field from tags, same rules. */
+export const people = pgTable(
+  'people',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    name: text().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('people_name_key').on(sql`lower(${t.name})`)],
+);
+
+export const itemPeople = pgTable(
+  'item_people',
+  {
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: 'cascade' }),
+    personId: uuid()
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.personId] }), index().on(t.personId)],
+);
+
+/** One row per curated change, bulk or single (D3.4). */
+export const editOperations = pgTable(
+  'edit_operations',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    /** Strict order of operations, for undo conflict checks (timestamps can tie). */
+    seq: bigint({ mode: 'number' }).notNull().generatedAlwaysAsIdentity(),
+    kind: text().notNull(),
+    summary: text().notNull(),
+    itemCount: integer().notNull(),
+    undoOf: uuid().references((): AnyPgColumn => editOperations.id, { onDelete: 'set null' }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex().on(t.seq), index().on(t.createdAt), index().on(t.undoOf)],
+);
+
+/** Old and new value per item and field. Deleted with the item when it's forgotten. */
+export const editChanges = pgTable(
+  'edit_changes',
+  {
+    id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    operationId: uuid()
+      .notNull()
+      .references(() => editOperations.id, { onDelete: 'cascade' }),
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: 'cascade' }),
+    field: text().notNull(),
+    old: jsonb(),
+    new: jsonb(),
+  },
+  (t) => [index().on(t.operationId), index().on(t.itemId, t.field)],
 );

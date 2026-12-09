@@ -1,0 +1,187 @@
+import {
+  BulkEditRequest,
+  EditRequest,
+  EditResult,
+  ErrorResponse,
+  ItemHistoryResponse,
+  LibrarySettings,
+  LibrarySettingsPatch,
+  NameSuggestions,
+  RecentEditsResponse,
+  UndoConflictResponse,
+} from '@photos/shared';
+import type { FastifyReply } from 'fastify';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { EditError, type EditService } from '../library/edits.ts';
+
+export interface CurationApi {
+  edits: EditService;
+  suggest(
+    kind: 'tags' | 'people',
+    prefix: string,
+    limit: number,
+  ): Promise<{ id: string; name: string; count: number }[]>;
+  getSettings(): Promise<LibrarySettings>;
+  updateSettings(patch: Partial<LibrarySettings>): Promise<LibrarySettings>;
+}
+
+function sendEditError(reply: FastifyReply, err: unknown) {
+  if (err instanceof EditError) {
+    return reply.code(err.status).send({
+      error: err.code,
+      message: err.message,
+      ...(err.details ? { conflicts: err.details as never } : {}),
+    });
+  }
+  throw err;
+}
+
+/** Curated edits, history and undo (ADR-0003 D3.4, ADR-0004 D4.1, D4.4). Owner-only. */
+export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = async (
+  app,
+  { curation },
+) => {
+  const { edits } = curation;
+  const errors = { 400: ErrorResponse, 404: ErrorResponse, 409: UndoConflictResponse };
+
+  app.patch(
+    '/items/:id',
+    {
+      schema: {
+        tags: ['edits'],
+        summary: 'Edit one item; the change is one operation in the history',
+        params: z.object({ id: z.uuid() }),
+        body: EditRequest,
+        response: { 200: EditResult, ...errors },
+      },
+    },
+    async (req, reply) => {
+      try {
+        return await edits.apply({ ids: [req.params.id] }, req.body);
+      } catch (err) {
+        return sendEditError(reply, err);
+      }
+    },
+  );
+
+  app.post(
+    '/edits',
+    {
+      bodyLimit: 8 * 1024 * 1024,
+      schema: {
+        tags: ['edits'],
+        summary: 'Edit many items at once; a bulk change is one operation (D3.4)',
+        body: BulkEditRequest,
+        response: { 200: EditResult, ...errors },
+      },
+    },
+    async (req, reply) => {
+      const { selection, ...edit } = req.body;
+      try {
+        return await edits.apply(selection, edit);
+      } catch (err) {
+        return sendEditError(reply, err);
+      }
+    },
+  );
+
+  app.post(
+    '/edits/:id/undo',
+    {
+      schema: {
+        tags: ['edits'],
+        summary: 'Undo an operation; refused if a later change touched the same values',
+        params: z.object({ id: z.uuid() }),
+        response: { 200: EditResult, ...errors },
+      },
+    },
+    async (req, reply) => {
+      try {
+        return await edits.undo(req.params.id);
+      } catch (err) {
+        return sendEditError(reply, err);
+      }
+    },
+  );
+
+  app.get(
+    '/edits/recent',
+    {
+      schema: {
+        tags: ['edits'],
+        summary: 'Recent operations, newest first',
+        querystring: z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) }),
+        response: { 200: RecentEditsResponse },
+      },
+    },
+    async (req) => ({ operations: await edits.recent(req.query.limit) }),
+  );
+
+  app.get(
+    '/items/:id/history',
+    {
+      schema: {
+        tags: ['edits'],
+        summary: "An item's edit history, newest first",
+        params: z.object({ id: z.uuid() }),
+        response: { 200: ItemHistoryResponse },
+      },
+    },
+    async (req) => ({ edits: await edits.itemHistory(req.params.id) }),
+  );
+
+  for (const kind of ['tags', 'people'] as const) {
+    app.get(
+      `/${kind}`,
+      {
+        schema: {
+          tags: ['edits'],
+          summary: `Autocomplete ${kind}, most used first`,
+          querystring: z.object({
+            prefix: z.string().max(100).default(''),
+            limit: z.coerce.number().int().min(1).max(50).default(10),
+          }),
+          response: { 200: NameSuggestions },
+        },
+      },
+      async (req) => ({ items: await curation.suggest(kind, req.query.prefix, req.query.limit) }),
+    );
+  }
+
+  app.get(
+    '/settings',
+    {
+      schema: {
+        tags: ['settings'],
+        summary: 'Library settings',
+        response: { 200: LibrarySettings },
+      },
+    },
+    async () => curation.getSettings(),
+  );
+
+  app.patch(
+    '/settings',
+    {
+      schema: {
+        tags: ['settings'],
+        summary: 'Change library settings (default time zone, hemisphere for seasons)',
+        body: LibrarySettingsPatch,
+        response: { 200: LibrarySettings, 400: ErrorResponse },
+      },
+    },
+    async (req, reply) => {
+      try {
+        return await curation.updateSettings(req.body);
+      } catch (err) {
+        if (err instanceof Error && err.message === 'invalid_time_zone') {
+          return reply
+            .code(400)
+            .send({ error: 'invalid_time_zone', message: 'Unknown time zone.' });
+        }
+        throw err;
+      }
+    },
+  );
+};

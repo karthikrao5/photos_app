@@ -1,12 +1,22 @@
 import Link from 'next/link';
 import { ChangePasswordForm, SignOutButton } from '@/components/auth-forms';
+import { LibrarySettingsForm } from '@/components/library-settings';
+import { serverApi } from '@/lib/api';
 import { getAuthConfig } from '@/lib/auth';
 
 export default async function SettingsPage() {
   const config = await getAuthConfig();
+  const { data: library } = await (await serverApi()).GET('/api/settings', { cache: 'no-store' });
   return (
     <main className="narrow">
       <h1>Settings</h1>
+
+      {library && (
+        <section>
+          <h2>Library</h2>
+          <LibrarySettingsForm initial={library} />
+        </section>
+      )}
 
       <section>
         <h2>Backups</h2>

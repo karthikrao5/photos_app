@@ -2,10 +2,22 @@ import type { ReadStream } from 'node:fs';
 import { createReadStream } from 'node:fs';
 import { mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
-import type { GridItem, ItemDetail, TimelineIndex } from '@photos/shared';
+import type { CuratedValues, GridItem, ItemDetail, TimelineIndex } from '@photos/shared';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { derivatives, extractedMetadata, fileEvents, files, items } from '../db/schema.ts';
+import {
+  derivatives,
+  extractedMetadata,
+  fileEvents,
+  files,
+  itemPeople,
+  items,
+  itemTags,
+  people,
+  tags,
+} from '../db/schema.ts';
+import { resolveZone } from './dates.ts';
+import { COLUMN_FIELDS } from './edits.ts';
 import { derivedPath, fileExists, openImage } from './derive.ts';
 import type { Source } from './source.ts';
 import { type VisibilityOptions, visibleItems } from './visibility.ts';
@@ -39,7 +51,12 @@ const timelineOrder = [
   desc(items.id),
 ];
 
-export function createBrowseApi(db: Db, source: Source, dataDir: string): BrowseApi {
+export function createBrowseApi(
+  db: Db,
+  source: Source,
+  dataDir: string,
+  defaultZone: () => Promise<string> = async () => 'UTC',
+): BrowseApi {
   const gridSelect = {
     id: items.id,
     hash: files.contentHash,
@@ -52,6 +69,8 @@ export function createBrowseApi(db: Db, source: Source, dataDir: string): Browse
     label: items.effDateLabel,
     missing: items.missing,
     inbox: items.inbox,
+    favorite: items.favorite,
+    rejected: items.rejected,
   };
   const gridBase = () =>
     db
@@ -75,6 +94,8 @@ export function createBrowseApi(db: Db, source: Source, dataDir: string): Browse
     label: r.label,
     missing: r.missing,
     inbox: r.inbox,
+    favorite: r.favorite,
+    rejected: r.rejected,
   });
 
   return {
@@ -134,6 +155,19 @@ export function createBrowseApi(db: Db, source: Source, dataDir: string): Browse
               ),
             )
         : [];
+      const tagRows = await db
+        .select({ id: tags.id, name: tags.name })
+        .from(itemTags)
+        .innerJoin(tags, eq(tags.id, itemTags.tagId))
+        .where(eq(itemTags.itemId, id))
+        .orderBy(asc(sql`lower(${tags.name})`));
+      const personRows = await db
+        .select({ id: people.id, name: people.name })
+        .from(itemPeople)
+        .innerJoin(people, eq(people.id, itemPeople.personId))
+        .where(eq(itemPeople.itemId, id))
+        .orderBy(asc(sql`lower(${people.name})`));
+      const zone = resolveZone(it.curTimeZone, ex?.takenOffsetMinutes ?? null, await defaultZone());
       const events = await db
         .select()
         .from(fileEvents)
@@ -149,7 +183,19 @@ export function createBrowseApi(db: Db, source: Source, dataDir: string): Browse
         reviewedAt: it.reviewedAt?.toISOString() ?? null,
         trashedAt: it.trashedAt?.toISOString() ?? null,
         createdAt: it.createdAt.toISOString(),
+        curated: {
+          title: it.title,
+          caption: it.caption,
+          favorite: it.favorite,
+          rejected: it.rejected,
+          tags: tagRows,
+          people: personRows,
+          date: COLUMN_FIELDS.date!.read(it) as CuratedValues['date'],
+          timeZone: it.curTimeZone,
+          location: COLUMN_FIELDS.location!.read(it) as CuratedValues['location'],
+        },
         effective: {
+          timeZone: zone.name,
           sortAt: it.effSortAt?.toISOString() ?? null,
           localDate: it.effLocalDate,
           precision: it.effDatePrecision,

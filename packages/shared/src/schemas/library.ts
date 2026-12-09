@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { CuratedValues, DatePrecision } from './edits.ts';
+
+export { DatePrecision };
 
 export const ScanStatus = z.enum([
   'queued',
@@ -54,8 +57,6 @@ export const LibraryStats = z.object({
 });
 export type LibraryStats = z.infer<typeof LibraryStats>;
 
-export const DatePrecision = z.enum(['exact', 'day', 'month', 'season', 'year', 'decade']);
-
 /** One cell in any grid (timeline, inbox, album, folder, search). */
 export const GridItem = z.object({
   id: z.string(),
@@ -71,6 +72,8 @@ export const GridItem = z.object({
   label: z.string().nullable(),
   missing: z.boolean(),
   inbox: z.boolean(),
+  favorite: z.boolean(),
+  rejected: z.boolean(),
 });
 export type GridItem = z.infer<typeof GridItem>;
 
@@ -124,7 +127,11 @@ export const ItemDetail = z.object({
   reviewedAt: z.iso.datetime().nullable(),
   trashedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
+  /** Curated values (D3.2); `effective` merges them with `extracted` (D3.1). */
+  curated: CuratedValues,
   effective: z.object({
+    /** The zone the local time is in: curated, else camera offset, else the library default. */
+    timeZone: z.string(),
     sortAt: z.iso.datetime().nullable(),
     localDate: z.string().nullable(),
     precision: DatePrecision.nullable(),

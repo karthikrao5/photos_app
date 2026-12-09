@@ -29,6 +29,12 @@ const app = await buildApp({
       throw new Error('unused');
     },
   },
+  curation: {
+    edits: { apply: unused, undo: unused, recent: unused, itemHistory: unused },
+    suggest: unused,
+    getSettings: unused,
+    updateSettings: unused,
+  },
   library: {
     startScan: unused,
     pauseScan: unused,

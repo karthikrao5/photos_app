@@ -6,6 +6,7 @@ import { SESSION_IDLE_TTL_MS, type Session, type SessionStore } from '../src/aut
 import type { BackupApi } from '../src/routes/backups.ts';
 import type { LibraryApi } from '../src/routes/library.ts';
 import type { BrowseApi } from '../src/library/browse.ts';
+import type { CurationApi } from '../src/routes/edits.ts';
 import type { SystemChecks } from '../src/system/checks.ts';
 
 export const testConfig = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' };
@@ -90,6 +91,16 @@ export function unavailableLibraryApi(): LibraryApi {
   };
 }
 
+export function unavailableCurationApi(): CurationApi {
+  const no = () => Promise.reject(new Error('curation not available in this test'));
+  return {
+    edits: { apply: no, undo: no, recent: no, itemHistory: no },
+    suggest: no,
+    getSettings: no,
+    updateSettings: no,
+  };
+}
+
 export function unavailableBrowseApi(): BrowseApi {
   const no = () => Promise.reject(new Error('browse not available in this test'));
   const throws = () => {
@@ -150,6 +161,7 @@ export async function buildTestApp(
     backups: overrides.backups ?? memoryBackupApi(),
     library: overrides.library ?? unavailableLibraryApi(),
     browse: overrides.browse ?? unavailableBrowseApi(),
+    curation: overrides.curation ?? unavailableCurationApi(),
     auth: {
       sessions,
       loginMethod: passwordLoginMethod({

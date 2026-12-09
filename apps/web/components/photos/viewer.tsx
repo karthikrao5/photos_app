@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, originalUrl, previewUrl, thumbUrl } from '@/lib/browser-api';
 import { formatDay } from '@/lib/dates';
-import { formatBytes, formatDateTime } from '@/lib/format';
+import { DetailPanel, describeDate } from './detail-panel';
 
 /**
  * Full-screen viewer over any ordered list of items: ← → to step, Esc to close, i for info,
@@ -62,7 +62,15 @@ export function Viewer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const t = e.target;
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLTextAreaElement ||
+        t instanceof HTMLSelectElement ||
+        (t instanceof HTMLElement && t.isContentEditable)
+      ) {
+        return;
+      }
       if (e.key === 'ArrowRight') step(1);
       else if (e.key === 'ArrowLeft') step(-1);
       else if (e.key === 'Escape') onClose();
@@ -150,7 +158,10 @@ export function Viewer({
 
       <div className="viewer-bar">
         <span className="small">
-          {item?.label ?? (item?.localDate ? formatDay(item.localDate) : item ? 'Undated' : '')}
+          {d
+            ? describeDate(d)
+            : (item?.label ??
+              (item?.localDate ? formatDay(item.localDate) : item ? 'Undated' : ''))}
           <span className="muted">
             {' '}
             · {pos + 1} of {total.toLocaleString()}
@@ -185,88 +196,15 @@ export function Viewer({
       )}
 
       {info && (
-        <aside className="viewer-info" aria-label="Photo info">
+        <aside
+          className="viewer-info"
+          aria-label="Photo info"
+          onKeyDown={(e) => e.key !== 'Escape' && e.stopPropagation()}
+        >
           {!d && <p className="muted">Loading…</p>}
-          {d && <InfoPanel d={d} />}
+          {d && <DetailPanel d={d} />}
         </aside>
       )}
     </div>
-  );
-}
-
-function InfoPanel({ d }: { d: ItemDetail }) {
-  const ex = d.extracted;
-  const offset =
-    ex?.takenOffsetMinutes != null
-      ? `UTC${ex.takenOffsetMinutes >= 0 ? '+' : '−'}${String(Math.floor(Math.abs(ex.takenOffsetMinutes) / 60)).padStart(2, '0')}:${String(Math.abs(ex.takenOffsetMinutes) % 60).padStart(2, '0')}`
-      : null;
-  return (
-    <dl className="info-list">
-      <dt>Taken</dt>
-      <dd>
-        {d.effective.label ??
-          (ex?.takenLocal
-            ? `${ex.takenLocal.slice(0, 16)}${offset ? ` (${offset})` : ''}`
-            : 'Unknown')}
-      </dd>
-      {(d.effective.place || d.effective.lat !== null) && (
-        <>
-          <dt>Place</dt>
-          <dd>
-            {d.effective.place}
-            {d.effective.lat !== null && d.effective.lon !== null && (
-              <span className="muted small">
-                {' '}
-                {d.effective.lat.toFixed(5)}, {d.effective.lon.toFixed(5)}
-              </span>
-            )}
-          </dd>
-        </>
-      )}
-      {ex && (ex.make || ex.model) && (
-        <>
-          <dt>Camera</dt>
-          <dd>
-            {[ex.make, ex.model].filter(Boolean).join(' ')}
-            {ex.lens && <div className="muted small">{ex.lens}</div>}
-          </dd>
-        </>
-      )}
-      {ex?.width && ex.height && (
-        <>
-          <dt>Size</dt>
-          <dd>
-            {ex.width} × {ex.height}
-          </dd>
-        </>
-      )}
-      <dt>Files</dt>
-      <dd>
-        {d.files.map((f) => (
-          <div key={f.id} className="small">
-            <code>{f.path}</code>{' '}
-            <span className="muted">
-              {f.format.toUpperCase()} · {formatBytes(f.size)}
-              {f.role === 'duplicate' && ' · duplicate copy'}
-              {f.missingSince && ` · missing since ${formatDateTime(f.missingSince)}`}
-            </span>
-          </div>
-        ))}
-      </dd>
-      <dt>Added</dt>
-      <dd>{formatDateTime(d.createdAt)}</dd>
-      {d.events.length > 1 && (
-        <>
-          <dt>File history</dt>
-          <dd>
-            {d.events.map((e, i) => (
-              <div key={i} className="small muted">
-                {formatDateTime(e.at)} · {e.kind}
-              </div>
-            ))}
-          </dd>
-        </>
-      )}
-    </dl>
   );
 }
