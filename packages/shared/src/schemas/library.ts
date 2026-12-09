@@ -267,3 +267,67 @@ export const DuplicatesResponse = z.object({
   items: z.array(DuplicateGroup),
 });
 export type DuplicatesResponse = z.infer<typeof DuplicatesResponse>;
+
+// ---- Sharing (ADR-0009 D9.3–D9.5, ADR-0006 D6.4) ----
+
+export const InviteSummary = z.object({
+  id: z.string(),
+  label: z.string(),
+  expiresAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  lastUsedAt: z.iso.datetime().nullable(),
+  expired: z.boolean(),
+  albums: z.array(z.object({ id: z.string(), title: z.string() })),
+});
+export type InviteSummary = z.infer<typeof InviteSummary>;
+export const InvitesResponse = z.object({
+  /** SHARING_ENABLED: while false, share pages and /api/public return 404. */
+  enabled: z.boolean(),
+  invites: z.array(InviteSummary),
+});
+export const InviteCreate = z.object({
+  label: z.string().min(1).max(100),
+  albumIds: z.array(z.uuid()).min(1).max(500),
+  expiresAt: z.iso.datetime().nullable().optional(),
+});
+export const InvitePatch = z.object({
+  label: z.string().min(1).max(100).optional(),
+  albumIds: z.array(z.uuid()).min(1).max(500).optional(),
+  expiresAt: z.iso.datetime().nullable().optional(),
+});
+/** The code is shown once, at creation; only its hash is kept. */
+export const InviteCreated = z.object({
+  invite: InviteSummary,
+  code: z.string(),
+  link: z.string(),
+});
+
+export const RedeemRequest = z.object({ code: z.string().min(1).max(64) });
+/**
+ * What a viewer may see (D6.4). These schemas are the allow-list: response serialization drops
+ * anything not listed. Never: tags, location, paths, camera details, originals.
+ */
+export const ViewerAlbum = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string().nullable(),
+  count: z.number(),
+  coverHash: z.string().nullable(),
+});
+export const ViewerAlbumsResponse = z.object({ albums: z.array(ViewerAlbum) });
+export const ViewerPhoto = z.object({
+  id: z.string(),
+  hash: z.string(),
+  width: z.number().nullable(),
+  height: z.number().nullable(),
+  title: z.string().nullable(),
+  caption: z.string().nullable(),
+  localDate: z.string().nullable(),
+  precision: z.string().nullable(),
+  /** Approximate dates as entered ("Summer 2024"). */
+  dateLabel: z.string().nullable(),
+  people: z.array(z.string()),
+});
+export type ViewerPhoto = z.infer<typeof ViewerPhoto>;
+export const ViewerAlbumResponse = z.object({ album: ViewerAlbum, photos: z.array(ViewerPhoto) });
+export type ViewerAlbumResponse = z.infer<typeof ViewerAlbumResponse>;

@@ -21,6 +21,7 @@ POSTGRES_PASSWORD=smoke-test
 HTTP_PORT=$PORT
 HTTPS_PORT=$((PORT + 363))
 IMAGE_TAG=smoke
+SHARING_ENABLED=true
 ENV
 
 DC=(docker compose -p "$PROJECT" --env-file "$WORK/env")

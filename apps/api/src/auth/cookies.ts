@@ -9,8 +9,16 @@ export const OWNER_SESSION_COOKIE = 'photos_session';
  */
 const COOKIE_MAX_AGE_S = 400 * 24 * 60 * 60;
 
-export function setSessionCookie(req: FastifyRequest, reply: FastifyReply, token: string): void {
-  reply.setCookie(OWNER_SESSION_COOKIE, token, {
+/** Share viewers (ADR-0009 D9.5): a separate cookie that owner routes never read. */
+export const VIEWER_SESSION_COOKIE = 'photos_viewer';
+
+export function setSessionCookie(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  token: string,
+  name = OWNER_SESSION_COOKIE,
+): void {
+  reply.setCookie(name, token, {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
@@ -20,6 +28,6 @@ export function setSessionCookie(req: FastifyRequest, reply: FastifyReply, token
   });
 }
 
-export function clearSessionCookie(reply: FastifyReply): void {
-  reply.clearCookie(OWNER_SESSION_COOKIE, { path: '/' });
+export function clearSessionCookie(reply: FastifyReply, name = OWNER_SESSION_COOKIE): void {
+  reply.clearCookie(name, { path: '/' });
 }

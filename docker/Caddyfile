@@ -12,7 +12,8 @@
 		reverse_proxy api:3001
 	}
 
-	# Everything else, including future public share pages under /s/ (ADR-0006, D6.2).
+	# Everything else, including the share pages under /s/ (ADR-0006 D6.2). To put only the
+	# share pages on the internet, see Caddyfile.public-share.example.
 	handle {
 		reverse_proxy web:3000
 	}

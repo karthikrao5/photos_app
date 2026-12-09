@@ -25,6 +25,14 @@ export default async function SettingsPage() {
         </p>
       </section>
 
+      <section>
+        <h2>Sharing</h2>
+        <p className="muted">
+          Invite codes that let people view chosen albums.{' '}
+          <Link href="/settings/sharing">Manage invites</Link>
+        </p>
+      </section>
+
       {config.method.type === 'password' && (
         <section>
           <h2>Password</h2>

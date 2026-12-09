@@ -60,8 +60,36 @@ export const sessions = pgTable(
     lastSeenAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     userAgent: text(),
+    /** Viewer sessions belong to an invite; deleting the invite ends them at once (D9.3). */
+    inviteId: uuid().references((): AnyPgColumn => invites.id, { onDelete: 'cascade' }),
   },
-  (t) => [index().on(t.kind), index().on(t.expiresAt)],
+  (t) => [index().on(t.kind), index().on(t.expiresAt), index().on(t.inviteId)],
+);
+
+/**
+ * Share invites (ADR-0009 D9.3–D9.5): one per person, granting one or more albums. Only a
+ * SHA-256 of the normalized code is stored.
+ */
+export const invites = pgTable('invites', {
+  id: uuid().primaryKey().defaultRandom(),
+  label: text().notNull(),
+  codeHash: text().notNull().unique(),
+  expiresAt: timestamp({ withTimezone: true }),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp({ withTimezone: true }),
+});
+
+export const inviteAlbums = pgTable(
+  'invite_albums',
+  {
+    inviteId: uuid()
+      .notNull()
+      .references(() => invites.id, { onDelete: 'cascade' }),
+    albumId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => albums.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.inviteId, t.albumId] }), index().on(t.albumId)],
 );
 
 /** One row per backup attempt (ADR-0007, D7.1). */

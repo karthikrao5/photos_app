@@ -7,7 +7,7 @@ import { createDb } from '../../src/db/client.ts';
 const { db, pool } = createDb(inject('testDatabaseUrl'));
 afterAll(() => pool.end());
 beforeEach(async () => {
-  await db.execute(sql`truncate owner, sessions`);
+  await db.execute(sql`truncate owner, sessions, invites cascade`);
 });
 
 describe('owner store (Postgres)', () => {
@@ -66,7 +66,13 @@ describe('session store (Postgres)', () => {
     const store = createSessionStore(db);
     const a = await store.create('owner');
     const b = await store.create('owner');
-    const v = await store.create('viewer');
+    const [inv] = (
+      await db.execute<{ id: string }>(
+        sql`insert into invites (label, code_hash) values ('t', 'h') returning id`,
+      )
+    ).rows;
+    await expect(store.create('viewer')).rejects.toThrow('need an invite');
+    const v = await store.create('viewer', undefined, inv!.id);
     await store.revoke(a.token);
     expect(await store.resolve(a.token)).toBeNull();
     await store.revokeAllOwner();

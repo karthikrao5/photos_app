@@ -1353,3 +1353,207 @@ label.inline-label {
   align-items: center;
   gap: 0.4rem;
 }
+
+/* Sharing: owner settings and viewer pages (ADR-0009 D9.3–D9.5) */
+.notice {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+}
+.notice p {
+  margin: 0 0 0.5rem;
+}
+.invite-code {
+  font-size: 1.2rem;
+  letter-spacing: 0.08em;
+  padding: 0.3rem 0.6rem;
+  border: 1px dashed var(--fg);
+  border-radius: 6px;
+}
+.invite-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.invite-list li {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.invite-list li.expired {
+  opacity: 0.65;
+}
+.invite-head {
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.badge {
+  font-size: 0.7rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--border);
+}
+.danger-link {
+  color: var(--error) !important;
+}
+.invite-form fieldset {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+}
+.album-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+.share-shell {
+  min-height: 100vh;
+}
+.share-card {
+  max-width: 24rem;
+  margin: 15vh auto 0;
+  padding: 1.5rem;
+}
+.code-input {
+  font-size: 1.25rem;
+  letter-spacing: 0.1em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.share-main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+.share-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.share-head h1 {
+  margin: 0.2rem 0;
+  font-size: 1.4rem;
+}
+.share-albums {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 1rem;
+}
+.share-album-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  color: inherit;
+  text-decoration: none;
+}
+.share-cover {
+  aspect-ratio: 1;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--border);
+}
+.share-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.share-album-title {
+  font-weight: 600;
+}
+.share-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 4px;
+}
+@media (min-width: 640px) {
+  .share-grid {
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  }
+}
+.share-thumb {
+  all: unset;
+  display: block;
+  aspect-ratio: 1;
+  cursor: pointer;
+  background: var(--border);
+  overflow: hidden;
+}
+.share-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.share-thumb:focus-visible {
+  outline: 3px solid var(--fg);
+}
+.share-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #000;
+  display: grid;
+  place-items: center;
+  touch-action: pan-y;
+  user-select: none;
+}
+.share-lightbox img {
+  max-width: 100vw;
+  max-height: 100vh;
+  object-fit: contain;
+}
+.share-close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.75rem;
+  z-index: 2;
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 2rem;
+}
+.share-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  background: rgb(0 0 0 / 0.35);
+  border: none;
+  color: #fff;
+  font-size: 2.2rem;
+  padding: 0.2rem 0.8rem;
+}
+.share-nav.prev {
+  left: 0.5rem;
+}
+.share-nav.next {
+  right: 0.5rem;
+}
+.share-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 1.5rem 1rem 1rem;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.75));
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.share-caption .muted {
+  color: #ccc;
+}

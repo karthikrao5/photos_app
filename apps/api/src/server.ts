@@ -12,6 +12,7 @@ import { createSource } from './library/source.ts';
 import { createLoginMethod } from './auth/index.ts';
 import { createOwnerStore } from './auth/owner.ts';
 import { createSessionStore } from './auth/sessions.ts';
+import { createInviteService } from './sharing/invites.ts';
 import { loadConfig } from './config.ts';
 import { createDb } from './db/client.ts';
 import { createSystemChecks } from './system/checks.ts';
@@ -20,11 +21,19 @@ const config = loadConfig();
 const { db, pool } = createDb(config.DATABASE_URL);
 const boss = await startBoss(config.DATABASE_URL, 'api');
 
+const sessions = createSessionStore(db);
+const browse = createBrowseApi(
+  db,
+  createSource(config.PHOTOS_SOURCE_DIR),
+  config.DATA_DIR,
+  async () => (await getSettings(db, config.TZ)).defaultTimeZone,
+);
+
 const app = await buildApp({
   config,
   checks: createSystemChecks(db),
   auth: {
-    sessions: createSessionStore(db),
+    sessions,
     loginMethod: createLoginMethod(config, {
       owner: createOwnerStore(db),
       setupToken: config.SETUP_TOKEN,
@@ -32,12 +41,7 @@ const app = await buildApp({
   },
   backups: createBackupApi(db, boss, config),
   library: createLibraryApi(db, boss, config.DATA_DIR),
-  browse: createBrowseApi(
-    db,
-    createSource(config.PHOTOS_SOURCE_DIR),
-    config.DATA_DIR,
-    async () => (await getSettings(db, config.TZ)).defaultTimeZone,
-  ),
+  browse,
   curation: createCurationApi(db, config.TZ),
   organize: {
     albums: createAlbumsService(db, {
@@ -46,6 +50,7 @@ const app = await buildApp({
     folders: createFoldersService(db),
   },
   maintenance: { missing: createMissingService(db), duplicates: createDuplicatesService(db) },
+  share: { invites: createInviteService(db), sessions, browse, enabled: config.SHARING_ENABLED },
   photosDirHost: config.PHOTOS_DIR_HOST,
   logger: { level: config.LOG_LEVEL },
   trustProxy: config.TRUST_PROXY,

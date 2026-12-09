@@ -32,6 +32,12 @@ const app = await buildApp({
     counts: unused,
     emptyTrash: unused,
   },
+  share: {
+    enabled: true,
+    invites: new Proxy({}, { get: () => unused }) as never,
+    sessions: new Proxy({}, { get: () => unused }) as never,
+    browse: new Proxy({}, { get: () => unused }) as never,
+  },
   maintenance: {
     missing: { list: unused, backupAge: unused, forget: unused },
     duplicates: { list: unused, all: unused },

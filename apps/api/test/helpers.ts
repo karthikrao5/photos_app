@@ -40,7 +40,7 @@ export function memorySessionStore(): SessionStore & { all: Map<string, Session>
   const h = (t: string) => createHash('sha256').update(t).digest('base64url');
   return {
     all,
-    async create(kind) {
+    async create(kind, _userAgent, inviteId) {
       const token = randomBytes(32).toString('base64url');
       const now = new Date();
       const session: Session = {
@@ -49,6 +49,7 @@ export function memorySessionStore(): SessionStore & { all: Map<string, Session>
         createdAt: now,
         lastSeenAt: now,
         expiresAt: new Date(now.getTime() + SESSION_IDLE_TTL_MS),
+        inviteId: inviteId ?? null,
       };
       all.set(session.tokenHash, session);
       return { token, session };
@@ -177,6 +178,12 @@ export async function buildTestApp(
     browse: overrides.browse ?? unavailableBrowseApi(),
     curation: overrides.curation ?? unavailableCurationApi(),
     organize: overrides.organize ?? unavailableOrganizeApi(),
+    share: overrides.share ?? {
+      enabled: false,
+      invites: new Proxy({}, { get: () => unavailable }) as never,
+      sessions: memorySessionStore(),
+      browse: new Proxy({}, { get: () => unavailable }) as never,
+    },
     maintenance: overrides.maintenance ?? {
       missing: { list: unavailable, backupAge: unavailable, forget: unavailable },
       duplicates: { list: unavailable, all: unavailable },

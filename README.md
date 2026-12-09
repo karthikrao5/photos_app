@@ -54,6 +54,18 @@ Decisions are in [ADR-0009](docs/adr/0009-owner-sign-in-and-share-invites.md).
 - **Behind a proxy:** `TRUST_PROXY` (default: private networks) decides whose `X-Forwarded-*` headers are trusted. Those headers supply the client IP for login rate limits and HTTPS detection for `Secure` cookies.
 - **External identity provider:** sign-in goes through a swappable login method (`apps/api/src/auth/methods/`), chosen by `AUTH_METHOD`. Only `password` exists today. An OIDC method plugs into the same interface without route changes.
 
+## Sharing
+
+Decisions are in [ADR-0009](docs/adr/0009-owner-sign-in-and-share-invites.md) (D9.3–D9.5, still Proposed) and [ADR-0006](docs/adr/0006-access-and-sharing.md).
+
+- **Off by default.** Set `SHARING_ENABLED=true` in `.env`. While it's off, `/s` pages and every `/api/public` route return 404, and Settings → Sharing says so.
+- **Invites:** Settings → Sharing creates one invite per person, with a label, the albums it opens and an optional expiry. The code (`XXXX-XXXX-XXXX`) and link (`/s/i/<code>`) are shown once; only a hash is stored. Deleting an invite, or its expiry passing, ends that person's access on their next request.
+- **Viewers** open the link, or type the code at `/s` (case and dashes don't matter; 10 tries a minute per IP). They see the invite's albums: previews, titles, captions, dates and people's names. Never tags, locations, file names, camera details, originals, or rejected or trashed photos. Previews are generated images with metadata stripped.
+- **Separate from the owner:** viewers get their own `photos_viewer` cookie. Owner routes never accept it, and the share pages never use the owner's session.
+- **Exposing it** (still an open question, D6.5). Either:
+  1. **Keep everything private** (LAN/VPN), and give viewers VPN access. Nothing changes in the proxy.
+  2. **Expose only the share pages:** add an internet-facing site that routes just `/s/*`, `/api/public/*` and the web app's `/_next/*` bundles, and 404s everything else. See [docker/Caddyfile.public-share.example](docker/Caddyfile.public-share.example). The owner interface stays on the private site.
+
 ## Development
 
 Requires Node 24 and pnpm (`corepack enable pnpm`), plus Docker for Postgres.

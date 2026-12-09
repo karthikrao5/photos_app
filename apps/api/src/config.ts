@@ -19,6 +19,11 @@ const Env = z.object({
   /** How the owner signs in (ADR-0009). 'oidc' will be added for external identity providers. */
   AUTH_METHOD: z.enum(['password']).default('password'),
   /**
+   * Share invites and viewer pages (ADR-0009 D9.3–D9.5, Proposed). Off by default: while off,
+   * /s pages and /api/public routes return 404.
+   */
+  SHARING_ENABLED: z.stringbool().default(false),
+  /**
    * Which proxies to trust for X-Forwarded-For/-Proto (client IP for rate limits, https for
    * secure cookies). Defaults to private networks, where Caddy / an Ingress controller run.
    */

@@ -1,0 +1,34 @@
+# Example: a second, internet-facing site that exposes ONLY the share pages (ADR-0006 D6.2,
+# ADR-0009 D9.3–D9.5). The owner interface stays on the LAN/VPN site in docker/Caddyfile.
+#
+# Use it as an extra site block in docker/Caddyfile (or on a separate edge proxy), with
+# SHARING_ENABLED=true on the api service. Whether to expose anything at all is the open
+# question D6.5: the alternative is keeping everything private and giving viewers VPN access.
+#
+# What's reachable from the internet here:
+#   /s/*            the share pages (code entry, granted albums, lightbox)
+#   /api/public/*   the viewer API: redeem, granted albums, generated previews only
+#   /_next/*        the web app's static JS/CSS bundles (code only, no library data)
+# Everything else (owner pages, /api/* owner routes, docs, status) is a 404.
+
+share.example.com {
+	encode zstd gzip
+
+	# Viewer API. Owner routes don't accept viewer sessions anyway; this keeps them off the
+	# internet entirely.
+	handle /api/public/* {
+		reverse_proxy api:3001
+	}
+
+	handle /s /s/* /_next/* /favicon.ico {
+		reverse_proxy web:3000
+	}
+
+	# Send the bare host to code entry; refuse the rest.
+	handle / {
+		redir /s 302
+	}
+	handle {
+		respond "Not found" 404
+	}
+}

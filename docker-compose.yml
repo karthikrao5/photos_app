@@ -22,6 +22,8 @@ x-api-env: &api-env
   BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
   # Host path of the photos folder, used in the Empty trash file list (D4.6).
   PHOTOS_DIR_HOST: ${PHOTOS_DIR_HOST:-${PHOTOS_DIR:-}}
+  # Share invites and viewer pages (ADR-0009 D9.3–D9.5). Off by default; see the README.
+  SHARING_ENABLED: ${SHARING_ENABLED:-false}
 
 x-app-volumes:
   &app-volumes # Originals are mounted read-only: the app must never be able to modify them (ADR-0002, D2.1).

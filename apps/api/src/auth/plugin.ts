@@ -3,16 +3,22 @@ import rateLimit from '@fastify/rate-limit';
 import { AuthConfigResponse, ErrorResponse, OkResponse, SessionResponse } from '@photos/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { clearSessionCookie, OWNER_SESSION_COOKIE, setSessionCookie } from './cookies.ts';
+import {
+  clearSessionCookie,
+  OWNER_SESSION_COOKIE,
+  setSessionCookie,
+  VIEWER_SESSION_COOKIE,
+} from './cookies.ts';
 import type { LoginMethodContext, OwnerLoginMethod } from './methods/types.ts';
 import type { Session, SessionStore } from './sessions.ts';
 
 /**
  * Who may call a route. Routes default to 'owner': forgetting to mark a new route fails safe.
- * 'viewer' (invite-code access, ADR-0009 D9.3–D9.5) will be added with shared albums, under
- * its own /api/public prefix so the proxy can expose it separately (ADR-0006, D6.2).
+ * 'viewer' is invite-code access (ADR-0009 D9.3–D9.5), used only under /api/public/s so the
+ * proxy can expose it separately (ADR-0006, D6.2). Owner routes never accept a viewer session,
+ * and viewer routes read only the viewer cookie, never the owner's (D9.5).
  */
-export type RouteAccess = 'public' | 'owner';
+export type RouteAccess = 'public' | 'owner' | 'viewer';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -20,6 +26,8 @@ declare module 'fastify' {
   }
   interface FastifyRequest {
     session: Session | null;
+    /** The viewer session on 'viewer' routes (its inviteId is always set). */
+    viewer: Session | null;
   }
 }
 
@@ -43,6 +51,7 @@ export async function registerAuth(root: FastifyInstance, opts: AuthOptions): Pr
   root.removeContentTypeParser('text/plain');
 
   root.decorateRequest('session', null);
+  root.decorateRequest('viewer', null);
 
   root.addHook('onRequest', async (req, reply) => {
     // CSRF defence in depth alongside SameSite=Lax: a browser always sends Origin on unsafe
@@ -72,6 +81,22 @@ export async function registerAuth(root: FastifyInstance, opts: AuthOptions): Pr
     // Unmatched routes fall through to the 404 handler.
     if (!req.routeOptions.url) return;
     const access = req.routeOptions.config.access ?? 'owner';
+    if (access === 'viewer') {
+      const vt = req.cookies[VIEWER_SESSION_COOKIE];
+      const resolved = vt ? await opts.sessions.resolve(vt) : null;
+      if (resolved?.session.kind === 'viewer' && resolved.session.inviteId) {
+        req.viewer = resolved.session;
+        return;
+      }
+      if (!vt) {
+        return reply.code(401).send({ error: 'no_invite', message: 'Enter your invite code.' });
+      }
+      clearSessionCookie(reply, VIEWER_SESSION_COOKIE);
+      return reply.code(401).send({
+        error: 'invite_ended',
+        message: 'This invite has ended or expired. Ask for a new code.',
+      });
+    }
     if (access === 'owner' && !req.session) {
       return reply.code(401).send({ error: 'unauthenticated', message: 'Sign in required.' });
     }
