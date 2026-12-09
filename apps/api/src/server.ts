@@ -36,6 +36,7 @@ const app = await buildApp({
     async () => (await getSettings(db, config.TZ)).defaultTimeZone,
   ),
   curation: createCurationApi(db, config.TZ),
+  photosDirHost: config.PHOTOS_DIR_HOST,
   logger: { level: config.LOG_LEVEL },
   trustProxy: config.TRUST_PROXY,
 });

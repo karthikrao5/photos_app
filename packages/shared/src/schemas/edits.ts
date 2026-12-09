@@ -68,10 +68,22 @@ export const EditRequest = z.object({
   removePeople: Names.optional(),
   shiftMinutes: z.number().int().optional(),
   markReviewed: z.boolean().optional(),
+  trash: z.boolean().optional(),
 });
 export type EditRequest = z.infer<typeof EditRequest>;
 
-export const Selection = z.object({ ids: z.array(z.uuid()).min(1).max(100_000) });
+/** Explicit ids, or "everything in this list except these" (D4.3), resolved on the server. */
+export const Selection = z.union([
+  z.object({ ids: z.array(z.uuid()).min(1).max(100_000) }),
+  z.object({
+    query: z.object({
+      view: z.enum(['timeline', 'inbox', 'trash']),
+      showRejected: z.boolean().optional(),
+    }),
+    exclude: z.array(z.uuid()).max(100_000).optional(),
+  }),
+]);
+export type Selection = z.infer<typeof Selection>;
 export const BulkEditRequest = EditRequest.extend({ selection: Selection });
 export type BulkEditRequest = z.infer<typeof BulkEditRequest>;
 

@@ -116,6 +116,9 @@ export function unavailableBrowseApi(): BrowseApi {
     openOriginal: throws,
     fullJpeg: no,
     openDerived: throws,
+    list: no,
+    counts: no,
+    emptyTrash: no,
   };
 }
 

@@ -4,7 +4,9 @@ import {
   chunkFor,
   HEADER_HEIGHT,
   locate,
+  movePosition,
   rowAt,
+  rowOf,
   UNDATED,
 } from '../lib/timeline-layout';
 
@@ -77,5 +79,16 @@ describe('timeline layout', () => {
     expect(rowAt(l, 0)).toBe(0);
     expect(rowAt(l, HEADER_HEIGHT + 150)).toBe(2);
     expect(rowAt(l, 1e9)).toBe(l.rows.length - 1);
+  });
+
+  it('moves focus by keyboard across rows and day headers', () => {
+    const l = buildLayout(days, 3, 4, 100, 0); // rows: H [0..3] [4] H [5,6] H [7] H [8..10]
+    expect(rowOf(l, 4)).toBe(2);
+    expect(movePosition(l, 1, 'down')).toBe(4); // col 1 → row with only col 0
+    expect(movePosition(l, 4, 'down')).toBe(5);
+    expect(movePosition(l, 6, 'down')).toBe(7);
+    expect(movePosition(l, 7, 'up')).toBe(5);
+    expect(movePosition(l, 0, 'up')).toBe(0);
+    expect(movePosition(l, 10, 'right')).toBe(10);
   });
 });

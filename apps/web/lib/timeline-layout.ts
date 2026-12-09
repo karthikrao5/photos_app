@@ -38,6 +38,9 @@ export interface Layout {
   chunks: Chunk[];
   /** Chunk index per section (dated) — undated sections map by offset via chunkFor(). */
   sectionChunk: number[];
+  /** Index in `rows` of each section's header row. */
+  sectionHeaderRow: number[];
+  columns: number;
 }
 
 export const HEADER_HEIGHT = 44;
@@ -64,8 +67,10 @@ export function buildLayout(
   const rows: Row[] = [];
   const months: Layout['months'] = [];
   const rowHeight = cell + gap;
+  const sectionHeaderRow: number[] = [];
   let top = 0;
   sections.forEach((s, i) => {
+    sectionHeaderRow.push(rows.length);
     const month = s.key === UNDATED ? UNDATED : s.key.slice(0, 7);
     if (months.at(-1)?.key !== month) {
       months.push({ key: month, top, year: s.key === UNDATED ? UNDATED : s.key.slice(0, 4) });
@@ -120,7 +125,17 @@ export function buildLayout(
     }
   }
 
-  return { sections, rows, height: top, total, months, chunks, sectionChunk };
+  return {
+    sections,
+    rows,
+    height: top,
+    total,
+    months,
+    chunks,
+    sectionChunk,
+    sectionHeaderRow,
+    columns: cols,
+  };
 }
 
 /** The chunk holding item `offset` of section `section`. */
@@ -157,4 +172,37 @@ export function rowAt(layout: Layout, offset: number): number {
     else hi = mid - 1;
   }
   return lo;
+}
+
+/** Row index holding a global position. */
+export function rowOf(layout: Layout, position: number): number | null {
+  const loc = locate(layout, position);
+  if (!loc) return null;
+  return layout.sectionHeaderRow[loc.section]! + 1 + Math.floor(loc.offset / layout.columns);
+}
+
+/**
+ * Keyboard movement in the timeline grid: left/right by one, up/down to the same column in the
+ * previous or next row of cells (crossing day headers).
+ */
+export function movePosition(
+  layout: Layout,
+  position: number,
+  dir: 'left' | 'right' | 'up' | 'down',
+): number {
+  const clamp = (p: number) => Math.max(0, Math.min(layout.total - 1, p));
+  if (dir === 'left') return clamp(position - 1);
+  if (dir === 'right') return clamp(position + 1);
+  const r = rowOf(layout, position);
+  if (r === null) return position;
+  const row = layout.rows[r]!;
+  if (row.kind !== 'cells') return position;
+  const col = locate(layout, position)!.offset - row.first;
+  const step = dir === 'up' ? -1 : 1;
+  for (let i = r + step; i >= 0 && i < layout.rows.length; i += step) {
+    const t = layout.rows[i]!;
+    if (t.kind !== 'cells') continue;
+    return layout.sections[t.section]!.start + t.first + Math.min(col, t.count - 1);
+  }
+  return position;
 }

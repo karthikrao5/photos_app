@@ -9,6 +9,11 @@ const Env = z.object({
   DATABASE_URL: z.url(),
   /** The owner's originals. Mounted read-only; the app never writes here (ADR-0002, D2.1). */
   PHOTOS_SOURCE_DIR: z.string().min(1).default('/photos'),
+  /** The photos folder's path on the host, for the Empty trash export (D4.6). Optional. */
+  PHOTOS_DIR_HOST: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
   /** App-owned storage for generated data (thumbnails, previews, caches). Disposable (ADR-0007, D7.2). */
   DATA_DIR: z.string().min(1).default('/data'),
   /** How the owner signs in (ADR-0009). 'oidc' will be added for external identity providers. */

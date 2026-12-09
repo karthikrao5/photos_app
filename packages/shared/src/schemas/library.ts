@@ -74,6 +74,8 @@ export const GridItem = z.object({
   inbox: z.boolean(),
   favorite: z.boolean(),
   rejected: z.boolean(),
+  /** In the Trash and on the exported deletion list, waiting to be deleted from the drive. */
+  trashEmptied: z.boolean(),
 });
 export type GridItem = z.infer<typeof GridItem>;
 
@@ -145,3 +147,17 @@ export const ItemDetail = z.object({
   events: z.array(ItemEvent),
 });
 export type ItemDetail = z.infer<typeof ItemDetail>;
+
+export const ListView = z.enum(['timeline', 'inbox', 'trash']);
+export const ListQuery = z.object({ view: ListView, showRejected: z.boolean().optional() });
+export type ListQuery = z.infer<typeof ListQuery>;
+
+export const ListResponse = z.object({ items: z.array(GridItem), total: z.number() });
+export type ListResponse = z.infer<typeof ListResponse>;
+
+export const CountsResponse = z.object({
+  inbox: z.number(),
+  trash: z.number(),
+  rejected: z.number(),
+});
+export type CountsResponse = z.infer<typeof CountsResponse>;

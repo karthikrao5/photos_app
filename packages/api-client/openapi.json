@@ -1476,6 +1476,9 @@
                           },
                           "rejected": {
                             "type": "boolean"
+                          },
+                          "trashEmptied": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -1491,7 +1494,8 @@
                           "missing",
                           "inbox",
                           "favorite",
-                          "rejected"
+                          "rejected",
+                          "trashEmptied"
                         ],
                         "additionalProperties": false
                       }
@@ -1624,6 +1628,9 @@
                           },
                           "rejected": {
                             "type": "boolean"
+                          },
+                          "trashEmptied": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -1639,7 +1646,8 @@
                           "missing",
                           "inbox",
                           "favorite",
-                          "rejected"
+                          "rejected",
+                          "trashEmptied"
                         ],
                         "additionalProperties": false
                       }
@@ -2271,6 +2279,9 @@
                   },
                   "markReviewed": {
                     "type": "boolean"
+                  },
+                  "trash": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -2435,6 +2446,192 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/lists/{view}": {
+      "get": {
+        "summary": "A flat list: the Inbox in capture order, or the Trash",
+        "tags": ["browse"],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"]
+            },
+            "in": "query",
+            "name": "showRejected",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "offset",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 500,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["timeline", "inbox", "trash"]
+            },
+            "in": "path",
+            "name": "view",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "hash": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "thumbReady": {
+                            "type": "boolean"
+                          },
+                          "width": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "height": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "localDate": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "sortAt": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "precision": {
+                            "nullable": true,
+                            "type": "string",
+                            "enum": ["exact", "day", "month", "season", "year", "decade"]
+                          },
+                          "label": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "missing": {
+                            "type": "boolean"
+                          },
+                          "inbox": {
+                            "type": "boolean"
+                          },
+                          "favorite": {
+                            "type": "boolean"
+                          },
+                          "rejected": {
+                            "type": "boolean"
+                          },
+                          "trashEmptied": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "hash",
+                          "thumbReady",
+                          "width",
+                          "height",
+                          "localDate",
+                          "sortAt",
+                          "precision",
+                          "label",
+                          "missing",
+                          "inbox",
+                          "favorite",
+                          "rejected",
+                          "trashEmptied"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "total": {
+                      "type": "number"
+                    }
+                  },
+                  "required": ["items", "total"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/counts": {
+      "get": {
+        "summary": "Inbox, Trash and rejected counts for the navigation",
+        "tags": ["browse"],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "inbox": {
+                      "type": "number"
+                    },
+                    "trash": {
+                      "type": "number"
+                    },
+                    "rejected": {
+                      "type": "number"
+                    }
+                  },
+                  "required": ["inbox", "trash", "rejected"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/trash/empty": {
+      "post": {
+        "summary": "Empty trash (D4.6): download the files to delete from the drive, one path per line. Nothing is deleted by the app.",
+        "tags": ["browse"],
+        "responses": {
+          "200": {
+            "description": "Default Response"
           }
         }
       }
@@ -2671,21 +2868,56 @@
                   "markReviewed": {
                     "type": "boolean"
                   },
+                  "trash": {
+                    "type": "boolean"
+                  },
                   "selection": {
-                    "type": "object",
-                    "properties": {
-                      "ids": {
-                        "minItems": 1,
-                        "maxItems": 100000,
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                        }
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "ids": {
+                            "minItems": 1,
+                            "maxItems": 100000,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          }
+                        },
+                        "required": ["ids"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "query": {
+                            "type": "object",
+                            "properties": {
+                              "view": {
+                                "type": "string",
+                                "enum": ["timeline", "inbox", "trash"]
+                              },
+                              "showRejected": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": ["view"]
+                          },
+                          "exclude": {
+                            "maxItems": 100000,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          }
+                        },
+                        "required": ["query"]
                       }
-                    },
-                    "required": ["ids"]
+                    ]
                   }
                 },
                 "required": ["selection"]

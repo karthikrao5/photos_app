@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { STATE_FILE } from './e2e/global-setup';
 
 /**
  * End-to-end tests against a running stack (the smoke stack, or `pnpm dev`):
@@ -12,7 +13,9 @@ export default defineConfig({
   // Tests edit the same library; run them one at a time.
   workers: 1,
   reporter: [['list']],
+  globalSetup: './e2e/global-setup.ts',
   use: {
+    storageState: STATE_FILE,
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

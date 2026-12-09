@@ -29,7 +29,7 @@ export function ChipInput({
 
   const suggestions = useQuery({
     queryKey: ['suggest', kind, prefix],
-    enabled: focused,
+    enabled: focused && prefix !== '',
     staleTime: 10_000,
     queryFn: async () => {
       const { data } = await api.GET(kind === 'tags' ? '/api/tags' : '/api/people', {
@@ -39,7 +39,9 @@ export function ChipInput({
     },
   });
   const have = new Set(values.map((v) => v.name.toLowerCase()));
-  const options = (suggestions.data ?? []).filter((s) => !have.has(s.name.toLowerCase()));
+  const options = (prefix ? (suggestions.data ?? []) : []).filter(
+    (s) => !have.has(s.name.toLowerCase()),
+  );
 
   const add = (name: string) => {
     const n = name.trim();

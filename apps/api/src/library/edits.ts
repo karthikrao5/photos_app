@@ -11,6 +11,7 @@ import {
   shiftLocal,
 } from './dates.ts';
 import { refreshEffective } from './effective.ts';
+import { type ListQuery, listWhere, type Selection } from './lists.ts';
 import { getSettings } from './settings.ts';
 
 /**
@@ -49,10 +50,12 @@ export interface EditRequest {
   /** Batch time shift in minutes, keeping relative spacing (D3.3). */
   shiftMinutes?: number;
   markReviewed?: boolean;
+  /** Move to Trash (true) or restore (false) (D4.6). */
+  trash?: boolean;
 }
 
-/** Which items an edit applies to. Query-based selections arrive with chunk 7. */
-export type Selection = { ids: string[] };
+/** Which items an edit applies to: ids, or a list query minus exclusions (D4.3). */
+export type { Selection } from './lists.ts';
 
 export interface OperationSummary {
   id: string;
@@ -116,6 +119,16 @@ export const COLUMN_FIELDS: Record<string, ColumnField> = {
     write: (v) => ({ rejected: v }),
   },
   inbox: { read: (r) => r.inbox, columns: { inbox: 'boolean' }, write: (v) => ({ inbox: v }) },
+  trashedAt: {
+    read: (r) => r.trashedAt?.toISOString() ?? null,
+    columns: { trashed_at: 'timestamptz' },
+    write: (v) => ({ trashed_at: v }),
+  },
+  trashEmptiedAt: {
+    read: (r) => r.trashEmptiedAt?.toISOString() ?? null,
+    columns: { trash_emptied_at: 'timestamptz' },
+    write: (v) => ({ trash_emptied_at: v }),
+  },
   reviewedAt: {
     read: (r) => r.reviewedAt?.toISOString() ?? null,
     columns: { reviewed_at: 'timestamptz' },
@@ -165,6 +178,8 @@ export const COLUMN_FIELDS: Record<string, ColumnField> = {
   },
 };
 
+/** State changes that don't count as curation, so they don't take an item out of the Inbox. */
+const NOT_CURATION = new Set(['inbox', 'trashedAt', 'trashEmptiedAt']);
 /** Fields whose change requires effective values to be recomputed. */
 const EFFECTIVE_FIELDS = new Set(['date', 'timeZone', 'location']);
 /** Membership fields are `tag:<id>` / `person:<id>` with boolean values. */
@@ -240,6 +255,8 @@ function describe(req: EditRequest, dateLabel: string | null): string {
     parts.push(`Shifted time by ${m > 0 ? '+' : '−'}${txt}`);
   }
   if (req.markReviewed) parts.push('Marked reviewed');
+  if (req.trash === true) parts.push('Moved to Trash');
+  if (req.trash === false) parts.push('Restored from Trash');
   return parts.join(', ') || 'Edit';
 }
 
@@ -388,8 +405,8 @@ function toSummary(
 
 export function createEditService(db: Db, envTz: string) {
   async function apply(selection: Selection, req: EditRequest): Promise<EditResult> {
-    const ids = [...new Set(selection.ids)];
-    if (ids.length === 0) return { operation: null, affected: 0, skipped: 0 };
+    const explicit = 'ids' in selection ? [...new Set(selection.ids)] : null;
+    if (explicit?.length === 0) return { operation: null, affected: 0, skipped: 0 };
     const settings = await getSettings(db, envTz);
     const s = req.set ?? {};
 
@@ -446,6 +463,16 @@ export function createEditService(db: Db, envTz: string) {
     const summary = describe({ ...req, addTags, removeTags, addPeople, removePeople }, dateLabel);
 
     return db.transaction(async (tx) => {
+      // A query selection is resolved here, so it sees exactly what the list shows now.
+      const ids =
+        explicit ??
+        (
+          await tx.execute<{ id: string }>(sql`
+            select id from items
+            where ${listWhere((selection as { query: ListQuery }).query)}
+              and id not in ${idsParam((selection as { exclude?: string[] }).exclude ?? [])}`)
+        ).rows.map((r) => r.id);
+      if (ids.length === 0) return { operation: null, affected: 0, skipped: 0 };
       const rows = await tx
         .select()
         .from(items)
@@ -459,6 +486,30 @@ export function createEditService(db: Db, envTz: string) {
         for (const [field, value] of Object.entries(newValues)) {
           const old = COLUMN_FIELDS[field]!.read(r);
           if (!same(old, value)) changes.push({ itemId: r.id, field, old, new: value });
+        }
+        if (req.trash === true && r.trashedAt === null) {
+          changes.push({
+            itemId: r.id,
+            field: 'trashedAt',
+            old: null,
+            new: new Date().toISOString(),
+          });
+        }
+        if (req.trash === false && r.trashedAt !== null) {
+          changes.push({
+            itemId: r.id,
+            field: 'trashedAt',
+            old: r.trashedAt.toISOString(),
+            new: null,
+          });
+          if (r.trashEmptiedAt) {
+            changes.push({
+              itemId: r.id,
+              field: 'trashEmptiedAt',
+              old: r.trashEmptiedAt.toISOString(),
+              new: null,
+            });
+          }
         }
         if (req.markReviewed && r.reviewedAt === null) {
           changes.push({
@@ -528,8 +579,11 @@ export function createEditService(db: Db, envTz: string) {
 
       // Leaving the Inbox (D4.1): any curated change takes the item out; recorded, so undo restores it.
       const changed = new Set(changes.map((c) => c.itemId));
+      const curated = new Set(
+        changes.filter((c) => !NOT_CURATION.has(c.field)).map((c) => c.itemId),
+      );
       for (const r of rows) {
-        if (r.inbox && changed.has(r.id))
+        if (r.inbox && curated.has(r.id))
           changes.push({ itemId: r.id, field: 'inbox', old: true, new: false });
       }
 

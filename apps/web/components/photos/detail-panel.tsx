@@ -367,7 +367,7 @@ export function DetailPanel({ d }: { d: ItemDetail }) {
   );
 }
 
-function TimeZoneEditor({
+export function TimeZoneEditor({
   initial,
   onSave,
   onCancel,
@@ -413,7 +413,7 @@ function TimeZoneEditor({
   );
 }
 
-function LocationEditor({
+export function LocationEditor({
   initial,
   onSave,
   onCancel,

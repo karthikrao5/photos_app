@@ -28,6 +28,9 @@ const app = await buildApp({
     openDerived: () => {
       throw new Error('unused');
     },
+    list: unused,
+    counts: unused,
+    emptyTrash: unused,
   },
   curation: {
     edits: { apply: unused, undo: unused, recent: unused, itemHistory: unused },

@@ -20,6 +20,7 @@ import { resolveZone } from './dates.ts';
 import { COLUMN_FIELDS } from './edits.ts';
 import { derivedPath, fileExists, openImage } from './derive.ts';
 import type { Source } from './source.ts';
+import { type ListQuery, listOrder, listWhere } from './lists.ts';
 import { type VisibilityOptions, visibleItems } from './visibility.ts';
 
 export type OriginalResult =
@@ -42,6 +43,11 @@ export interface BrowseApi {
   /** Full-size JPEG for formats browsers can't show (HEIC), generated on first request. */
   fullJpeg(hash: string, file: { path: string; format: string }): Promise<string>;
   openDerived(absPath: string, range?: { start: number; end: number }): ReadStream;
+  /** A flat list (Inbox, Trash, …) in its own order. */
+  list(q: ListQuery, offset: number, limit: number): Promise<{ items: GridItem[]; total: number }>;
+  counts(): Promise<{ inbox: number; trash: number; rejected: number }>;
+  /** Paths of trashed items' files for the owner to delete; marks them emptied (D4.6). */
+  emptyTrash(): Promise<{ paths: string[]; items: number }>;
 }
 
 /** Timeline order (D5.3): local day, then moment within the day; undated last. */
@@ -71,6 +77,7 @@ export function createBrowseApi(
     inbox: items.inbox,
     favorite: items.favorite,
     rejected: items.rejected,
+    trashEmptiedAt: items.trashEmptiedAt,
   };
   const gridBase = () =>
     db
@@ -96,6 +103,7 @@ export function createBrowseApi(
     inbox: r.inbox,
     favorite: r.favorite,
     rejected: r.rejected,
+    trashEmptied: r.trashEmptiedAt !== null,
   });
 
   return {
@@ -300,5 +308,46 @@ export function createBrowseApi(
     },
 
     openDerived: (absPath, range) => createReadStream(absPath, range),
+
+    async list(q, offset, limit) {
+      const where = listWhere(q);
+      const [rows, [count]] = await Promise.all([
+        gridBase()
+          .where(where)
+          .orderBy(...listOrder(q))
+          .offset(offset)
+          .limit(limit),
+        db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(items)
+          .where(where),
+      ]);
+      return { items: rows.map(toGrid), total: count?.n ?? 0 };
+    },
+
+    async counts() {
+      const [r] = await db
+        .select({
+          inbox: sql<number>`count(*) filter (where ${listWhere({ view: 'inbox' })})::int`,
+          trash: sql<number>`count(*) filter (where ${listWhere({ view: 'trash' })})::int`,
+          rejected: sql<number>`count(*) filter (where ${items.rejected} and ${items.trashedAt} is null)::int`,
+        })
+        .from(items);
+      return r ?? { inbox: 0, trash: 0, rejected: 0 };
+    },
+
+    async emptyTrash() {
+      return db.transaction(async (tx) => {
+        const rows = await tx.execute<{ path: string }>(sql`
+          select f.path from files f join items i on i.id = f.item_id
+          where i.trashed_at is not null and f.missing_since is null
+          order by f.path`);
+        const marked = await tx.execute(sql`
+          update items i set trash_emptied_at = now(), updated_at = now()
+          where i.trashed_at is not null and i.trash_emptied_at is null
+            and exists (select 1 from files f where f.item_id = i.id and f.missing_since is null)`);
+        return { paths: rows.rows.map((r) => r.path), items: marked.rowCount ?? 0 };
+      });
+    },
   };
 }

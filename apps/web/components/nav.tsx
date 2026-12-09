@@ -1,0 +1,53 @@
+'use client';
+
+import type { CountsResponse } from '@photos/shared';
+import { useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect } from 'react';
+import { api } from '@/lib/browser-api';
+import { ShowRejectedToggle } from './prefs';
+import { useLibraryVersion } from './toasts';
+
+export function useCounts() {
+  const { version } = useLibraryVersion();
+  const q = useQuery({
+    queryKey: ['counts'],
+    refetchInterval: 60_000,
+    queryFn: async (): Promise<CountsResponse> => {
+      const { data } = await api.GET('/api/counts');
+      return data ?? { inbox: 0, trash: 0, rejected: 0 };
+    },
+  });
+  const { refetch } = q;
+  useEffect(() => {
+    if (version > 0) void refetch();
+  }, [version, refetch]);
+  return q.data;
+}
+
+/** Top navigation; the Inbox always shows its count (D4.1). */
+export function NavLinks() {
+  const counts = useCounts();
+  const path = usePathname();
+  const link = (href: string, label: string, n?: number) => (
+    <Link
+      href={href}
+      className={path === href ? 'active' : ''}
+      data-testid={`nav-${label.toLowerCase()}`}
+    >
+      {label}
+      {n !== undefined && n > 0 && <span className="nav-count">{n.toLocaleString()}</span>}
+    </Link>
+  );
+  return (
+    <>
+      {link('/', 'Photos')}
+      {link('/inbox', 'Inbox', counts?.inbox ?? 0)}
+      {link('/trash', 'Trash', counts?.trash)}
+      {link('/status', 'Status')}
+      {link('/settings', 'Settings')}
+      <ShowRejectedToggle />
+    </>
+  );
+}

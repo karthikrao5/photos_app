@@ -34,3 +34,13 @@ Implementation choices made while executing [the plan](implementation-plan.md), 
 | 2026-12-09 | 6 | Editing on phones | The detail panel is read-only on small touch screens | D1.3: mobile editing is not a goal. |
 | 2026-12-09 | 6 | Timeline refresh after edits | The timeline reloads after an edit once the viewer is closed | Photos whose date changed don't move out from under the viewer. |
 | 2026-12-09 | 6 | Detail panel on grid selection (plan) | Arrives with selection in chunk 7 | There is no grid selection yet. |
+| 2026-12-09 | 7 | Does trashing count as curation (leaving the Inbox)? | No: trash, restore and the emptied mark are state changes, not curation | D4.1 lists what takes an item out of the Inbox; Trash isn't on it. A trashed item is hidden from the Inbox anyway, and comes back to it on restore if it was never curated. |
+| 2026-12-09 | 7 | Query selections | `{ query: { view, showRejected }, exclude }`, resolved inside the edit transaction with the same list filter the grid uses | "Select all 40,000" stays instant and applies to exactly what the list shows at that moment. Albums, folders and search add views. |
+| 2026-12-09 | 7 | Inbox order | Capture order, oldest first (local day, then moment); undated last | D4.2 "capture order". |
+| 2026-12-09 | 7 | Empty trash contents | Every present file (primary and duplicate copies) of every trashed item, sorted; items get `trash_emptied_at`. Running it again lists what's still on the drive. Restore clears the mark | Duplicates must be deleted too, or the next scan would promote a copy and the photo would stay. |
+| 2026-12-09 | 7 | `PHOTOS_DIR_HOST` | Optional; compose passes `PHOTOS_DIR` by default | The export then has absolute host paths out of the box. |
+| 2026-12-09 | 7 | Plain click with a selection | While anything is selected, a plain click toggles; otherwise it opens the viewer. Each cell also has a checkbox | Common photo-app behavior; Ctrl/Cmd-click and Shift-click work as planned. |
+| 2026-12-09 | 7 | Triage list | Fixed when triage starts: reviewed items stay in place (marked), so positions don't shift and ← goes back to them | Stepping must feel instant (D4.2); a live list would reorder under the owner. |
+| 2026-12-09 | 7 | Triage "A: add to album" | Shows "Albums are not available yet" until chunk 8 | Albums arrive in chunk 8. |
+| 2026-12-09 | 7 | Triage on search, album or folder sets | Only `set=inbox` until those views exist (chunks 8 and 9) | |
+| 2026-12-09 | 7 | Browser tests and the sign-in rate limit | Playwright signs in once per run (global setup) and shares the session | Each test signing in tripped the sign-in rate limit on repeated runs. |

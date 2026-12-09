@@ -1,5 +1,6 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import {
   createContext,
   type ReactNode,
@@ -76,7 +77,18 @@ const VersionContext = createContext<{ version: number; bump: () => void }>({
 
 export function LibraryVersionProvider({ children }: { children: ReactNode }) {
   const [version, setVersion] = useState(0);
-  const value = useMemo(() => ({ version, bump: () => setVersion((v) => v + 1) }), [version]);
+  const qc = useQueryClient();
+  const value = useMemo(
+    () => ({
+      version,
+      bump: () => {
+        // Cached lists are stale now; open views reload when convenient, others on next visit.
+        void qc.invalidateQueries({ queryKey: ['timeline-index'], refetchType: 'none' });
+        setVersion((v) => v + 1);
+      },
+    }),
+    [version, qc],
+  );
   return <VersionContext.Provider value={value}>{children}</VersionContext.Provider>;
 }
 

@@ -20,6 +20,8 @@ x-api-env: &api-env
   SETUP_TOKEN: ${SETUP_TOKEN:-}
   BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 3 * * *}
   BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+  # Host path of the photos folder, used in the Empty trash file list (D4.6).
+  PHOTOS_DIR_HOST: ${PHOTOS_DIR_HOST:-${PHOTOS_DIR:-}}
 
 x-app-volumes:
   &app-volumes # Originals are mounted read-only: the app must never be able to modify them (ADR-0002, D2.1).

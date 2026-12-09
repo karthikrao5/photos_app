@@ -623,7 +623,7 @@ progress {
   position: fixed;
   z-index: 100;
   left: 50%;
-  bottom: 4.5rem;
+  top: 4.5rem;
   transform: translateX(-50%);
   display: grid;
   gap: 0.5rem;
@@ -645,4 +645,237 @@ progress {
 }
 .toast .link {
   color: #93c5fd;
+}
+
+/* ---------- Selection, bulk bar, navigation ---------- */
+.cell {
+  user-select: none;
+}
+.cell.rejected img {
+  opacity: 0.45;
+}
+.cell.selected {
+  outline: 3px solid #2563eb;
+  outline-offset: -3px;
+}
+.cell.selected img {
+  transform: scale(0.9);
+  transition: transform 0.08s;
+}
+.cell.focused {
+  box-shadow: inset 0 0 0 2px var(--fg);
+}
+.cell-check {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: #0004;
+  color: #fff;
+  font-size: 0.8rem;
+  line-height: 1;
+  opacity: 0;
+  cursor: pointer;
+}
+.cell:hover .cell-check,
+.cell.selecting .cell-check,
+.cell.selected .cell-check {
+  opacity: 1;
+}
+.cell.selected .cell-check {
+  background: #2563eb;
+  border-color: #2563eb;
+}
+.cell-fav {
+  position: absolute;
+  right: 6px;
+  top: 4px;
+  color: #fbbf24;
+  text-shadow: 0 1px 2px #0008;
+}
+.cell-badge.rejected {
+  background: #7f1d1dcc;
+  top: 32px;
+  bottom: auto;
+}
+.cell-badge.waiting {
+  background: #92400ecc;
+}
+.bulk-bar {
+  position: fixed;
+  z-index: 40;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: max-content;
+  bottom: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.5rem 0.75rem;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 30px #0003;
+}
+.bulk-count {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.bulk-group {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.bulk-bar button {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.85rem;
+}
+.bulk-bar .danger {
+  color: var(--error);
+}
+.bulk-panel {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  min-width: 22rem;
+  padding: 0.75rem;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 30px #0003;
+}
+.bulk-panel input,
+.bulk-panel select {
+  padding: 0.3rem 0.5rem;
+}
+.bulk-panel input[type='number'] {
+  width: 4.5rem;
+}
+.nav-count {
+  margin-left: 0.35rem;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  background: var(--fg);
+  color: var(--bg);
+}
+.topbar nav a.active {
+  color: var(--fg);
+  font-weight: 600;
+}
+.switch {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  color: var(--muted);
+}
+.page-title {
+  font-size: 1.1rem;
+  margin: 0;
+}
+a.button {
+  display: inline-block;
+  padding: 0.45rem 0.9rem;
+  border-radius: 8px;
+  background: var(--fg);
+  color: var(--bg);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+.confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 40rem;
+}
+
+/* ---------- Triage ---------- */
+.triage {
+  height: 100%;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  background: #000;
+  color: #f4f4f5;
+}
+.triage-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+}
+.triage-done {
+  text-align: center;
+}
+.triage-prompt {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: #18181b;
+  min-width: 22rem;
+}
+.triage-prompt input {
+  width: 100%;
+  background: #27272a;
+  color: #fff;
+  border: 1px solid #3f3f46;
+}
+.triage-help {
+  position: absolute;
+  inset: 10% auto auto 50%;
+  transform: translateX(-50%);
+  padding: 1rem 1.5rem;
+  border-radius: 12px;
+  background: #18181bf2;
+}
+.triage-help dl {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+.triage-help dl div {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+}
+.triage-help dt,
+.triage-help dd {
+  margin: 0;
+}
+kbd {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid #52525b;
+  font-size: 0.8rem;
+}
+.pill {
+  font-size: 0.75rem;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #27272a;
+}
+.pill.fav {
+  background: #f59e0b;
+  color: #111;
+}
+.pill.reject {
+  background: #b91c1c;
+}
+.triage .viewer-bar {
+  background: #111;
 }

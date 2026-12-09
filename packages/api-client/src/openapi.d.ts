@@ -1157,6 +1157,7 @@ export interface paths {
                                 inbox: boolean;
                                 favorite: boolean;
                                 rejected: boolean;
+                                trashEmptied: boolean;
                             }[];
                         };
                     };
@@ -1227,6 +1228,7 @@ export interface paths {
                                 inbox: boolean;
                                 favorite: boolean;
                                 rejected: boolean;
+                                trashEmptied: boolean;
                             }[];
                         };
                     };
@@ -1440,6 +1442,7 @@ export interface paths {
                         removePeople?: string[];
                         shiftMinutes?: number;
                         markReviewed?: boolean;
+                        trash?: boolean;
                     };
                 };
             };
@@ -1511,6 +1514,142 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/api/lists/{view}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A flat list: the Inbox in capture order, or the Trash */
+        get: {
+            parameters: {
+                query?: {
+                    showRejected?: "true" | "false";
+                    offset?: number;
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    view: "timeline" | "inbox" | "trash";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                id: string;
+                                hash: string | null;
+                                thumbReady: boolean;
+                                width: number | null;
+                                height: number | null;
+                                localDate: string | null;
+                                /** Format: date-time */
+                                sortAt: string | null;
+                                /** @enum {string|null} */
+                                precision: "exact" | "day" | "month" | "season" | "year" | "decade" | null;
+                                label: string | null;
+                                missing: boolean;
+                                inbox: boolean;
+                                favorite: boolean;
+                                rejected: boolean;
+                                trashEmptied: boolean;
+                            }[];
+                            total: number;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inbox, Trash and rejected counts for the navigation */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            inbox: number;
+                            trash: number;
+                            rejected: number;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trash/empty": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Empty trash (D4.6): download the files to delete from the drive, one path per line. Nothing is deleted by the app. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/edits": {
@@ -1586,8 +1725,16 @@ export interface paths {
                         removePeople?: string[];
                         shiftMinutes?: number;
                         markReviewed?: boolean;
+                        trash?: boolean;
                         selection: {
                             ids: string[];
+                        } | {
+                            query: {
+                                /** @enum {string} */
+                                view: "timeline" | "inbox" | "trash";
+                                showRejected?: boolean;
+                            };
+                            exclude?: string[];
                         };
                     };
                 };

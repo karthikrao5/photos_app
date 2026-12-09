@@ -1,4 +1,13 @@
-import { ErrorResponse, ItemDetail, ItemsResponse, TimelineIndex } from '@photos/shared';
+import {
+  CountsResponse,
+  ErrorResponse,
+  ItemDetail,
+  ItemsResponse,
+  ListResponse,
+  ListView,
+  TimelineIndex,
+} from '@photos/shared';
+import path from 'node:path';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { BrowseApi } from '../library/browse.ts';
@@ -11,10 +20,10 @@ const Visibility = z.object({
     .transform((v) => v === 'true'),
 });
 
-export const browseRoutes: FastifyPluginAsyncZod<{ browse: BrowseApi }> = async (
-  app,
-  { browse },
-) => {
+export const browseRoutes: FastifyPluginAsyncZod<{
+  browse: BrowseApi;
+  photosDirHost?: string;
+}> = async (app, { browse, photosDirHost }) => {
   app.get(
     '/timeline/index',
     {
@@ -77,6 +86,61 @@ export const browseRoutes: FastifyPluginAsyncZod<{ browse: BrowseApi }> = async 
     async (req, reply) => {
       const item = await browse.item(req.params.id);
       return item ?? reply.code(404).send({ error: 'not_found', message: 'No such item.' });
+    },
+  );
+
+  app.get(
+    '/lists/:view',
+    {
+      schema: {
+        tags: ['browse'],
+        summary: 'A flat list: the Inbox in capture order, or the Trash',
+        params: z.object({ view: ListView }),
+        querystring: Visibility.extend({
+          offset: z.coerce.number().int().min(0).default(0),
+          limit: z.coerce.number().int().min(1).max(1000).default(500),
+        }),
+        response: { 200: ListResponse },
+      },
+    },
+    async (req) =>
+      browse.list(
+        { view: req.params.view, showRejected: req.query.showRejected },
+        req.query.offset,
+        req.query.limit,
+      ),
+  );
+
+  app.get(
+    '/counts',
+    {
+      schema: {
+        tags: ['browse'],
+        summary: 'Inbox, Trash and rejected counts for the navigation',
+        response: { 200: CountsResponse },
+      },
+    },
+    async () => browse.counts(),
+  );
+
+  app.post(
+    '/trash/empty',
+    {
+      schema: {
+        tags: ['browse'],
+        summary:
+          'Empty trash (D4.6): download the files to delete from the drive, one path per line. Nothing is deleted by the app.',
+      },
+    },
+    async (_req, reply) => {
+      const { paths } = await browse.emptyTrash();
+      const lines = paths.map((p) => (photosDirHost ? path.posix.join(photosDirHost, p) : p));
+      const day = new Date().toISOString().slice(0, 10);
+      return reply
+        .type('text/plain; charset=utf-8')
+        .header('Content-Disposition', `attachment; filename="trash-paths-${day}.txt"`)
+        .header('Cache-Control', 'no-store')
+        .send(lines.length ? `${lines.join('\n')}\n` : '');
     },
   );
 };

@@ -22,6 +22,8 @@ export interface AppDeps extends SystemRoutesOptions {
   library: LibraryApi;
   browse: BrowseApi;
   curation: CurationApi;
+  /** The photos folder's path on the host, for the Empty trash export (D4.6). */
+  photosDirHost?: string;
   logger?: FastifyServerOptions['logger'];
   trustProxy?: FastifyServerOptions['trustProxy'];
 }
@@ -64,7 +66,11 @@ export async function buildApp(deps: AppDeps) {
   await app.register(systemRoutes, { prefix: '/api', ...deps });
   await app.register(backupRoutes, { prefix: '/api', backups: deps.backups });
   await app.register(libraryRoutes, { prefix: '/api', library: deps.library });
-  await app.register(browseRoutes, { prefix: '/api', browse: deps.browse });
+  await app.register(browseRoutes, {
+    prefix: '/api',
+    browse: deps.browse,
+    photosDirHost: deps.photosDirHost,
+  });
   await app.register(mediaRoutes, { prefix: '/api', browse: deps.browse });
   await app.register(editRoutes, { prefix: '/api', curation: deps.curation });
 

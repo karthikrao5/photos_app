@@ -1,6 +1,7 @@
 'use client';
 
 import type { GridItem } from '@photos/shared';
+import type { MouseEvent } from 'react';
 import { thumbUrl } from '@/lib/browser-api';
 import { isApproximate } from '@/lib/dates';
 
@@ -8,38 +9,80 @@ import { isApproximate } from '@/lib/dates';
 export function ThumbCell({
   item,
   size,
-  onOpen,
+  selected = false,
+  focused = false,
+  selecting = false,
+  onClick,
+  onCheck,
 }: {
   item: GridItem | undefined;
   size: number;
-  onOpen?: () => void;
+  selected?: boolean;
+  focused?: boolean;
+  selecting?: boolean;
+  onClick?: (e: MouseEvent) => void;
+  onCheck?: (e: MouseEvent) => void;
 }) {
   if (!item) return <div className="cell loading" style={{ width: size, height: size }} />;
+  const classes = [
+    'cell',
+    selected && 'selected',
+    focused && 'focused',
+    selecting && 'selecting',
+    item.rejected && 'rejected',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <button
-      type="button"
-      className="cell"
+    <div
+      className={classes}
       style={{ width: size, height: size }}
-      onClick={onOpen}
+      onClick={onClick}
+      role="gridcell"
+      aria-selected={selected}
       aria-label={item.label ?? item.localDate ?? 'Undated photo'}
       data-item={item.id}
     >
       {item.hash && (
         <img src={thumbUrl(item.hash)} alt="" loading="lazy" decoding="async" draggable={false} />
       )}
-      {item.missing && (
-        <span
-          className="cell-badge missing"
-          title="The original file is missing from the photos folder"
+      {onCheck && (
+        <button
+          type="button"
+          className="cell-check"
+          aria-label={selected ? 'Deselect' : 'Select'}
+          aria-pressed={selected}
+          tabIndex={-1}
+          onClick={onCheck}
         >
-          missing
+          {selected ? '✓' : ''}
+        </button>
+      )}
+      {item.favorite && (
+        <span className="cell-fav" aria-label="Favorite">
+          ★
         </span>
+      )}
+      {item.rejected && <span className="cell-badge rejected">rejected</span>}
+      {item.trashEmptied ? (
+        <span className="cell-badge waiting" title="On the exported deletion list">
+          {item.missing ? 'deleted from drive' : 'waiting for deletion from drive'}
+        </span>
+      ) : (
+        item.missing && (
+          <span
+            className="cell-badge missing"
+            title="The original file is missing from the photos folder"
+          >
+            missing
+          </span>
+        )
       )}
       {isApproximate(item) && (
         <span className="cell-badge approx" title={`Approximate date: ${item.label ?? ''}`}>
           ≈ {item.label}
         </span>
       )}
-    </button>
+    </div>
   );
 }
