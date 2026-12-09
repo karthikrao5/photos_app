@@ -7,7 +7,7 @@ import { FlatGrid } from '@/components/photos/flat-grid';
 export default function InboxPage() {
   return (
     <FlatGrid
-      view="inbox"
+      query={{ view: 'inbox' }}
       title="Inbox"
       empty="Inbox zero. New photos land here after a scan."
       actions={({ total }) =>

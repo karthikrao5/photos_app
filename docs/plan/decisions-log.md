@@ -44,3 +44,11 @@ Implementation choices made while executing [the plan](implementation-plan.md), 
 | 2026-12-09 | 7 | Triage "A: add to album" | Shows "Albums are not available yet" until chunk 8 | Albums arrive in chunk 8. |
 | 2026-12-09 | 7 | Triage on search, album or folder sets | Only `set=inbox` until those views exist (chunks 8 and 9) | |
 | 2026-12-09 | 7 | Browser tests and the sign-in rate limit | Playwright signs in once per run (global setup) and shares the session | Each test signing in tripped the sign-in rate limit on repeated runs. |
+| 2026-12-09 | 8 | Album membership as an edit | Field `album:<id>`, value = the member's fractional position (or null). Add, remove and move are one recorded operation each, so undo restores a removed photo to its old place | Membership is curation (D5.1, D3.4); one code path for history and undo. |
+| 2026-12-09 | 8 | Order of photos added to an album | Appended after the last member, in the order of the selection (as listed in the view) | Predictable; reorder afterwards by dragging. |
+| 2026-12-09 | 8 | Album cover when unset or not visible | First visible member in custom order; the chosen cover is used again when it's visible | D5.1 owner-chosen cover; a trashed or rejected cover shouldn't show. |
+| 2026-12-09 | 8 | Album counts | Count visible members (not trashed, not rejected); the album page still lists trashed members, marked "in Trash" | D5.1 "shown clearly marked, not silently dropped". |
+| 2026-12-09 | 8 | Deleting an album | Allowed with a confirm; photos stay. Not undoable (old membership operations become harmless no-ops) | An album is a container, not curated data on items. |
+| 2026-12-09 | 8 | Reorder mode | A separate drag-and-drop grid (dnd-kit, mouse, touch and keyboard), up to 2,000 photos; the normal album grid stays virtualized | Drag-and-drop in a virtualized grid is fragile; very large albums are rare. |
+| 2026-12-09 | 8 | Folders view routing | `/folders?id=…`; the photos folder itself is the root. An item with files in several folders is listed in each; within a folder items sort by file name | D5.2, D2.4. Real names, read-only. |
+| 2026-12-09 | 8 | Bulk toast text | "<what was done> · N items" instead of "Updated N items" | The toast should say what Undo will undo. |

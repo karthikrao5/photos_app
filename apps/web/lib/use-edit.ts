@@ -56,7 +56,7 @@ export function useEdit() {
       if (op && (!opts.quiet || !single)) {
         const n = data.affected;
         toast({
-          message: `${single ? op.summary : `Updated ${n.toLocaleString()} item${n === 1 ? '' : 's'}`}${data.skipped ? ` · ${data.skipped} skipped` : ''}`,
+          message: `${op.summary}${single ? '' : ` · ${n.toLocaleString()} item${n === 1 ? '' : 's'}`}${data.skipped ? ` · ${data.skipped} skipped` : ''}`,
           action: { label: 'Undo', run: () => void undo(op.id) },
         });
       } else if (!op && !single) {

@@ -62,7 +62,12 @@ step "Building and starting the stack"
 "${DC[@]}" up -d --build --wait >"$WORK/up.log" 2>&1 || { cat "$WORK/up.log"; fail "compose up failed"; }
 
 step "First run redirects to setup"
-loc=$(curl -sS -o /dev/null -w '%{redirect_url}' "$BASE/login")
+# The web container can answer before it reaches the API on a cold start; give it a few tries.
+for _ in $(seq 1 15); do
+  loc=$(curl -sS -o /dev/null -w '%{redirect_url}' "$BASE/login" || true)
+  [[ "$loc" == "$BASE/setup" ]] && break
+  sleep 1
+done
 [[ "$loc" == "$BASE/setup" ]] || fail "expected redirect to /setup, got '$loc'"
 
 step "Setup and sign-in"

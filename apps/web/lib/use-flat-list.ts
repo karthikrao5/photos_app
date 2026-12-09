@@ -1,13 +1,18 @@
 'use client';
 
-import type { GridItem } from '@photos/shared';
+import type { GridItem, ListQuery } from '@photos/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './browser-api';
 
 const PAGE = 500;
 
 /** A flat list (Inbox, Trash, …) loaded a page at a time as positions are needed. */
-export function useFlatList(view: 'inbox' | 'trash', showRejected: boolean) {
+export type FlatQuery = Exclude<ListQuery, { view: 'timeline' }>;
+
+export function useFlatList(query: FlatQuery, showRejected: boolean) {
+  const { view } = query;
+  const albumId = query.view === 'album' ? query.albumId : undefined;
+  const folderId = query.view === 'folder' ? query.folderId : undefined;
   const [total, setTotal] = useState<number | null>(null);
   const [items, setItems] = useState<(GridItem | undefined)[]>([]);
   const requested = useRef(new Map<number, Promise<void>>());
@@ -27,6 +32,8 @@ export function useFlatList(view: 'inbox' | 'trash', showRejected: boolean) {
               offset: page * PAGE,
               limit: PAGE,
               showRejected: showRejected ? 'true' : undefined,
+              albumId,
+              folderId,
             },
           },
         });
@@ -44,7 +51,7 @@ export function useFlatList(view: 'inbox' | 'trash', showRejected: boolean) {
       requested.current.set(page, p);
       return p;
     },
-    [view, showRejected],
+    [view, showRejected, albumId, folderId],
   );
 
   const reset = useCallback(() => {

@@ -10,6 +10,7 @@ import {
 import { type AuthOptions, registerAuth } from './auth/plugin.ts';
 import { type BackupApi, backupRoutes } from './routes/backups.ts';
 import type { BrowseApi } from './library/browse.ts';
+import { albumRoutes, type OrganizeApi } from './routes/albums.ts';
 import { browseRoutes } from './routes/browse.ts';
 import { type CurationApi, editRoutes } from './routes/edits.ts';
 import { type LibraryApi, libraryRoutes } from './routes/library.ts';
@@ -22,6 +23,7 @@ export interface AppDeps extends SystemRoutesOptions {
   library: LibraryApi;
   browse: BrowseApi;
   curation: CurationApi;
+  organize: OrganizeApi;
   /** The photos folder's path on the host, for the Empty trash export (D4.6). */
   photosDirHost?: string;
   logger?: FastifyServerOptions['logger'];
@@ -73,6 +75,7 @@ export async function buildApp(deps: AppDeps) {
   });
   await app.register(mediaRoutes, { prefix: '/api', browse: deps.browse });
   await app.register(editRoutes, { prefix: '/api', curation: deps.curation });
+  await app.register(albumRoutes, { prefix: '/api', organize: deps.organize });
 
   return app;
 }

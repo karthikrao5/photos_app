@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { editChanges, editOperations, items } from '../db/schema.ts';
+import { albums, editChanges, editOperations, items } from '../db/schema.ts';
 import {
   buildCuratedDate,
   type CuratedDate,
@@ -10,8 +10,9 @@ import {
   parseLocal,
   shiftLocal,
 } from './dates.ts';
+import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import { refreshEffective } from './effective.ts';
-import { type ListQuery, listWhere, type Selection } from './lists.ts';
+import { type ListQuery, listOrder, listWhere, type Selection } from './lists.ts';
 import { getSettings } from './settings.ts';
 
 /**
@@ -52,6 +53,11 @@ export interface EditRequest {
   markReviewed?: boolean;
   /** Move to Trash (true) or restore (false) (D4.6). */
   trash?: boolean;
+  /** Album membership (D5.1): add (appended in selection order), remove, or move one photo. */
+  addToAlbum?: string;
+  removeFromAlbum?: string;
+  /** Put `itemId` right after `afterItemId` (null = first) in the album's custom order. */
+  moveInAlbum?: { albumId: string; itemId: string; afterItemId: string | null };
 }
 
 /** Which items an edit applies to: ids, or a list query minus exclusions (D4.3). */
@@ -225,7 +231,7 @@ function cleanNames(names: string[] | undefined): string[] {
   return out;
 }
 
-function describe(req: EditRequest, dateLabel: string | null): string {
+function describe(req: EditRequest, dateLabel: string | null, albumTitle = ''): string {
   const parts: string[] = [];
   const s = req.set ?? {};
   const q = (names: string[]) => names.map((n) => `“${n}”`).join(', ');
@@ -257,6 +263,9 @@ function describe(req: EditRequest, dateLabel: string | null): string {
   if (req.markReviewed) parts.push('Marked reviewed');
   if (req.trash === true) parts.push('Moved to Trash');
   if (req.trash === false) parts.push('Restored from Trash');
+  if (req.addToAlbum) parts.push(`Added to album “${albumTitle}”`);
+  if (req.removeFromAlbum) parts.push(`Removed from album “${albumTitle}”`);
+  if (req.moveInAlbum) parts.push(`Reordered album “${albumTitle}”`);
   return parts.join(', ') || 'Edit';
 }
 
@@ -311,6 +320,25 @@ async function writeChanges(tx: Tx, changes: Change[]): Promise<void> {
         update items i set ${sql.raw(assigns)}, updated_at = now()
         from jsonb_to_recordset(${json(rows)}) as v(id uuid, ${sql.raw(recordCols)})
         where i.id = v.id`);
+      continue;
+    }
+    if (field.startsWith('album:')) {
+      // Album membership: the value is the member's position, or null when not a member.
+      const albumId = field.slice('album:'.length);
+      const put = list.filter((c) => c.new !== null).map((c) => ({ i: c.itemId, p: c.new }));
+      const drop = list.filter((c) => c.new === null).map((c) => c.itemId);
+      if (put.length) {
+        await tx.execute(sql`
+          insert into album_items (album_id, item_id, position)
+          select ${albumId}::uuid, v.i, v.p from jsonb_to_recordset(${json(put)}) as v(i uuid, p text)
+          where exists (select 1 from albums where id = ${albumId}::uuid)
+          on conflict (album_id, item_id) do update set position = excluded.position`);
+      }
+      if (drop.length) {
+        await tx.execute(sql`
+          delete from album_items where album_id = ${albumId}::uuid and item_id in ${idsParam(drop)}`);
+      }
+      await tx.execute(sql`update albums set updated_at = now() where id = ${albumId}::uuid`);
       continue;
     }
     const [kind, refId] = field.split(':') as [MembershipKind, string];
@@ -402,6 +430,53 @@ function toSummary(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Album membership (D5.1). Field `album:<id>`; value = fractional position, or null.
+
+async function albumChanges(
+  tx: Tx,
+  albumId: string,
+  ids: string[],
+  req: EditRequest,
+): Promise<Change[]> {
+  const members = (
+    await tx.execute<{ item_id: string; position: string }>(sql`
+      select item_id, position from album_items where album_id = ${albumId}
+      order by position collate "C" for update`)
+  ).rows;
+  const posOf = new Map(members.map((m) => [m.item_id, m.position]));
+  const field = `album:${albumId}`;
+  const changes: Change[] = [];
+
+  if (req.addToAlbum) {
+    // Append in selection order after the current last member.
+    const toAdd = ids.filter((id) => !posOf.has(id));
+    const keys = generateNKeysBetween(members.at(-1)?.position ?? null, null, toAdd.length);
+    toAdd.forEach((id, i) => changes.push({ itemId: id, field, old: null, new: keys[i] }));
+  }
+  if (req.removeFromAlbum) {
+    for (const id of ids) {
+      const p = posOf.get(id);
+      if (p !== undefined) changes.push({ itemId: id, field, old: p, new: null });
+    }
+  }
+  if (req.moveInAlbum) {
+    const { itemId, afterItemId } = req.moveInAlbum;
+    const old = posOf.get(itemId);
+    if (old === undefined)
+      throw new EditError('not_member', 'That photo is not in this album.', 409);
+    const rest = members.filter((m) => m.item_id !== itemId);
+    const at = afterItemId === null ? -1 : rest.findIndex((m) => m.item_id === afterItemId);
+    if (afterItemId !== null && at === -1)
+      throw new EditError('not_member', 'That photo is not in this album.', 409);
+    const before = at >= 0 ? rest[at]!.position : null;
+    const after = rest[at + 1]?.position ?? null;
+    const next = generateKeyBetween(before, after);
+    changes.push({ itemId, field, old, new: next });
+  }
+  return changes;
+}
+
+// ---------------------------------------------------------------------------------------------
 
 export function createEditService(db: Db, envTz: string) {
   async function apply(selection: Selection, req: EditRequest): Promise<EditResult> {
@@ -460,7 +535,21 @@ export function createEditService(db: Db, envTz: string) {
     if (!Number.isInteger(shift) || Math.abs(shift) > 200 * 365 * 24 * 60) {
       throw new EditError('invalid_shift', 'The time shift is out of range.');
     }
-    const summary = describe({ ...req, addTags, removeTags, addPeople, removePeople }, dateLabel);
+    const albumId = req.addToAlbum ?? req.removeFromAlbum ?? req.moveInAlbum?.albumId;
+    let albumTitle = '';
+    if (albumId) {
+      const [album] = await db
+        .select({ title: albums.title })
+        .from(albums)
+        .where(eq(albums.id, albumId));
+      if (!album) throw new EditError('not_found', 'No such album.', 404);
+      albumTitle = album.title;
+    }
+    const summary = describe(
+      { ...req, addTags, removeTags, addPeople, removePeople },
+      dateLabel,
+      albumTitle,
+    );
 
     return db.transaction(async (tx) => {
       // A query selection is resolved here, so it sees exactly what the list shows now.
@@ -470,7 +559,8 @@ export function createEditService(db: Db, envTz: string) {
           await tx.execute<{ id: string }>(sql`
             select id from items
             where ${listWhere((selection as { query: ListQuery }).query)}
-              and id not in ${idsParam((selection as { exclude?: string[] }).exclude ?? [])}`)
+              and id not in ${idsParam((selection as { exclude?: string[] }).exclude ?? [])}
+            order by ${sql.join(listOrder((selection as { query: ListQuery }).query), sql`, `)}`)
         ).rows.map((r) => r.id);
       if (ids.length === 0) return { operation: null, affected: 0, skipped: 0 };
       const rows = await tx
@@ -576,6 +666,8 @@ export function createEditService(db: Db, envTz: string) {
           }
         }
       }
+
+      if (albumId) changes.push(...(await albumChanges(tx, albumId, ids, req)));
 
       // Leaving the Inbox (D4.1): any curated change takes the item out; recorded, so undo restores it.
       const changed = new Set(changes.map((c) => c.itemId));
@@ -722,7 +814,8 @@ export function createEditService(db: Db, envTz: string) {
     if (refIds.length) {
       const found = await db.execute<{ id: string; name: string }>(sql`
         select id, name from tags where id in ${idsParam(refIds)}
-        union all select id, name from people where id in ${idsParam(refIds)}`);
+        union all select id, name from people where id in ${idsParam(refIds)}
+        union all select id, title as name from albums where id in ${idsParam(refIds)}`);
       for (const f of found.rows) names.set(f.id, f.name);
     }
     const floor = await undoFloorSeq(db);
@@ -756,7 +849,7 @@ export function createEditService(db: Db, envTz: string) {
       }
       const [kind, ref] = r.field.split(':');
       ops.get(r.opId)!.changes.push({
-        field: ref ? (kind === 'tag' ? 'tags' : 'people') : r.field,
+        field: ref ? ({ tag: 'tags', person: 'people', album: 'albums' }[kind!] ?? kind!) : r.field,
         label: ref ? (names.get(ref) ?? null) : null,
         old: r.old,
         new: r.new,

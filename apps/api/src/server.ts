@@ -2,6 +2,7 @@ import { buildApp } from './app.ts';
 import { createBackupApi } from './backups/api.ts';
 import { startBoss } from './jobs/client.ts';
 import { createLibraryApi } from './library/api.ts';
+import { createAlbumsService, createFoldersService } from './library/albums.ts';
 import { createBrowseApi } from './library/browse.ts';
 import { createCurationApi } from './library/curation.ts';
 import { getSettings } from './library/settings.ts';
@@ -36,6 +37,7 @@ const app = await buildApp({
     async () => (await getSettings(db, config.TZ)).defaultTimeZone,
   ),
   curation: createCurationApi(db, config.TZ),
+  organize: { albums: createAlbumsService(db), folders: createFoldersService(db) },
   photosDirHost: config.PHOTOS_DIR_HOST,
   logger: { level: config.LOG_LEVEL },
   trustProxy: config.TRUST_PROXY,

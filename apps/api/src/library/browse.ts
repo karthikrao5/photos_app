@@ -78,6 +78,7 @@ export function createBrowseApi(
     favorite: items.favorite,
     rejected: items.rejected,
     trashEmptiedAt: items.trashEmptiedAt,
+    trashedAt: items.trashedAt,
   };
   const gridBase = () =>
     db
@@ -104,6 +105,7 @@ export function createBrowseApi(
     favorite: r.favorite,
     rejected: r.rejected,
     trashEmptied: r.trashEmptiedAt !== null,
+    trashed: r.trashedAt !== null,
   });
 
   return {

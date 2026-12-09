@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { CuratedValues, DatePrecision } from './edits.ts';
+import { CuratedValues, DatePrecision, ListQuery } from './edits.ts';
 
-export { DatePrecision };
+export { DatePrecision, ListQuery };
 
 export const ScanStatus = z.enum([
   'queued',
@@ -76,6 +76,8 @@ export const GridItem = z.object({
   rejected: z.boolean(),
   /** In the Trash and on the exported deletion list, waiting to be deleted from the drive. */
   trashEmptied: z.boolean(),
+  /** Only albums show trashed members (flagged, D5.1). */
+  trashed: z.boolean(),
 });
 export type GridItem = z.infer<typeof GridItem>;
 
@@ -148,9 +150,7 @@ export const ItemDetail = z.object({
 });
 export type ItemDetail = z.infer<typeof ItemDetail>;
 
-export const ListView = z.enum(['timeline', 'inbox', 'trash']);
-export const ListQuery = z.object({ view: ListView, showRejected: z.boolean().optional() });
-export type ListQuery = z.infer<typeof ListQuery>;
+export const ListView = z.enum(['timeline', 'inbox', 'trash', 'album', 'folder']);
 
 export const ListResponse = z.object({ items: z.array(GridItem), total: z.number() });
 export type ListResponse = z.infer<typeof ListResponse>;
@@ -161,3 +161,39 @@ export const CountsResponse = z.object({
   rejected: z.number(),
 });
 export type CountsResponse = z.infer<typeof CountsResponse>;
+
+export const AlbumSummary = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string().nullable(),
+  /** Visible members (not trashed or rejected). */
+  count: z.number(),
+  coverItemId: z.string().nullable(),
+  coverHash: z.string().nullable(),
+  updatedAt: z.iso.datetime(),
+});
+export type AlbumSummary = z.infer<typeof AlbumSummary>;
+export const AlbumsResponse = z.object({ albums: z.array(AlbumSummary) });
+export const AlbumCreate = z.object({
+  title: z.string().min(1).max(200),
+  description: z.string().max(5000).nullable().optional(),
+});
+export const AlbumPatch = z.object({
+  title: z.string().min(1).max(200).optional(),
+  description: z.string().max(5000).nullable().optional(),
+  coverItemId: z.uuid().nullable().optional(),
+});
+
+export const FolderSummary = z.object({
+  id: z.string(),
+  name: z.string(),
+  path: z.string(),
+  itemCount: z.number(),
+  folderCount: z.number(),
+});
+export const FolderResponse = z.object({
+  folder: FolderSummary,
+  ancestors: z.array(z.object({ id: z.string(), name: z.string(), path: z.string() })),
+  children: z.array(FolderSummary),
+});
+export type FolderResponse = z.infer<typeof FolderResponse>;

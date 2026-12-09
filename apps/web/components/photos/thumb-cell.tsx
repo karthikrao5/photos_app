@@ -30,6 +30,7 @@ export function ThumbCell({
     focused && 'focused',
     selecting && 'selecting',
     item.rejected && 'rejected',
+    item.trashed && 'trashed',
   ]
     .filter(Boolean)
     .join(' ');
@@ -64,6 +65,7 @@ export function ThumbCell({
         </span>
       )}
       {item.rejected && <span className="cell-badge rejected">rejected</span>}
+      {item.trashed && <span className="cell-badge trashed">in Trash</span>}
       {item.trashEmptied ? (
         <span className="cell-badge waiting" title="On the exported deletion list">
           {item.missing ? 'deleted from drive' : 'waiting for deletion from drive'}

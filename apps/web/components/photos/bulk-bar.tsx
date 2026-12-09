@@ -1,14 +1,17 @@
 'use client';
 
 import type { DateInput, EditRequest, Selection } from '@photos/shared';
-import { useQuery } from '@tanstack/react-query';
+import { errorMessage } from '@photos/api-client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { api } from '@/lib/browser-api';
 import { useEdit } from '@/lib/use-edit';
+import { useToast } from '@/components/toasts';
+import { AlbumPicker } from './album-picker';
 import { DateEditor } from './date-editor';
 import { LocationEditor, TimeZoneEditor } from './detail-panel';
 
-type Panel = null | 'tag' | 'person' | 'date' | 'shift' | 'timeZone' | 'location';
+type Panel = null | 'tag' | 'person' | 'album' | 'date' | 'shift' | 'timeZone' | 'location';
 
 /**
  * Actions on a selection (D4.3). Each is one operation, reports how many items it affected,
@@ -18,13 +21,20 @@ export function BulkBar({
   count,
   selection,
   inTrash = false,
+  albumId,
+  singleId,
   onClear,
 }: {
   count: number;
   selection: Selection;
   inTrash?: boolean;
+  /** In an album: offer "Remove from album" and "Set as cover". */
+  albumId?: string;
+  singleId?: string;
   onClear: () => void;
 }) {
+  const qc = useQueryClient();
+  const toast = useToast();
   const { edit } = useEdit();
   const [panel, setPanel] = useState<Panel>(null);
   const run = async (req: EditRequest, clearAfter = false) => {
@@ -58,6 +68,16 @@ export function BulkBar({
               kind="people"
               onAdd={(n) => run({ addPeople: [n] })}
               onRemove={(n) => run({ removePeople: [n] })}
+            />
+          )}
+          {panel === 'album' && (
+            <AlbumPicker
+              onCancel={() => setPanel(null)}
+              onPick={(a) =>
+                void run({ addToAlbum: a.id }).then(() =>
+                  qc.invalidateQueries({ queryKey: ['albums'] }),
+                )
+              }
             />
           )}
           {panel === 'date' && (
@@ -100,6 +120,24 @@ export function BulkBar({
             <Group>
               {btn('Tag', toggle('tag'))}
               {btn('Person', toggle('person'))}
+              {btn('Add to album', toggle('album'))}
+              {albumId &&
+                btn('Remove from album', () => void run({ removeFromAlbum: albumId }, true))}
+              {albumId &&
+                singleId &&
+                btn('Set as cover', async () => {
+                  const { error } = await api.PATCH('/api/albums/{id}', {
+                    params: { path: { id: albumId } },
+                    body: { coverItemId: singleId },
+                  });
+                  toast(
+                    error
+                      ? { message: errorMessage(error), tone: 'error' }
+                      : { message: 'Cover set' },
+                  );
+                  void qc.invalidateQueries({ queryKey: ['albums'] });
+                  void qc.invalidateQueries({ queryKey: ['album', albumId] });
+                })}
             </Group>
             <Group>
               {btn('★ Favorite', () => void run({ set: { favorite: true } }))}

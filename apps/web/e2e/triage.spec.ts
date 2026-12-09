@@ -57,7 +57,7 @@ test.describe('selection and bulk edits (D4.3, D4.6)', () => {
     await bar.getByRole('button', { name: 'Unfavorite' }).click();
     await expect(cells.nth(1).locator('.cell-fav')).toHaveCount(0);
     await bar.getByRole('button', { name: '★ Favorite' }).click();
-    const toast = page.getByTestId('toast').filter({ hasText: 'Updated 3 items' }).last();
+    const toast = page.getByTestId('toast').filter({ hasText: '· 3 items' }).last();
     await expect(toast).toBeVisible();
     await expect(cells.nth(1).locator('.cell-fav')).toBeVisible();
     await toast.getByRole('button', { name: 'Undo' }).click();

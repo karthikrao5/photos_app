@@ -98,7 +98,9 @@ export function Timeline() {
     <div className="timeline-page">
       <div className="toolbar">
         <span className="muted small">
-          {index.data ? `${index.data.total.toLocaleString()} photos` : 'Loading…'}
+          {index.data
+            ? `${index.data.total.toLocaleString()} photo${index.data.total === 1 ? '' : 's'}`
+            : 'Loading…'}
         </span>
         <SizeSlider value={target} onChange={setTarget} />
       </div>

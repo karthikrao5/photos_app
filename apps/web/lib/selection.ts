@@ -1,3 +1,5 @@
+import type { ListQuery } from '@photos/shared';
+
 /**
  * Grid selection (D4.3). Either explicit ids, or "everything in this list except these" after
  * Select all — so selecting 40,000 items stays instant and the server resolves the query.
@@ -66,10 +68,7 @@ export function rangeIds(
   return out;
 }
 
-export interface ListQueryRef {
-  view: 'timeline' | 'inbox' | 'trash';
-  showRejected?: boolean;
-}
+export type ListQueryRef = ListQuery;
 
 /** The request body form of a selection. */
 export function toRequest(

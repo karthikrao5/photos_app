@@ -69,19 +69,26 @@ export const EditRequest = z.object({
   shiftMinutes: z.number().int().optional(),
   markReviewed: z.boolean().optional(),
   trash: z.boolean().optional(),
+  addToAlbum: z.uuid().optional(),
+  removeFromAlbum: z.uuid().optional(),
+  moveInAlbum: z
+    .object({ albumId: z.uuid(), itemId: z.uuid(), afterItemId: z.uuid().nullable() })
+    .optional(),
 });
 export type EditRequest = z.infer<typeof EditRequest>;
 
 /** Explicit ids, or "everything in this list except these" (D4.3), resolved on the server. */
+/** A list of items: the timeline, Inbox, Trash, an album or a folder. */
+export const ListQuery = z.union([
+  z.object({ view: z.enum(['timeline', 'inbox', 'trash']), showRejected: z.boolean().optional() }),
+  z.object({ view: z.literal('album'), albumId: z.uuid(), showRejected: z.boolean().optional() }),
+  z.object({ view: z.literal('folder'), folderId: z.uuid(), showRejected: z.boolean().optional() }),
+]);
+export type ListQuery = z.infer<typeof ListQuery>;
+
 export const Selection = z.union([
   z.object({ ids: z.array(z.uuid()).min(1).max(100_000) }),
-  z.object({
-    query: z.object({
-      view: z.enum(['timeline', 'inbox', 'trash']),
-      showRejected: z.boolean().optional(),
-    }),
-    exclude: z.array(z.uuid()).max(100_000).optional(),
-  }),
+  z.object({ query: ListQuery, exclude: z.array(z.uuid()).max(100_000).optional() }),
 ]);
 export type Selection = z.infer<typeof Selection>;
 export const BulkEditRequest = EditRequest.extend({ selection: Selection });

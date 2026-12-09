@@ -1158,6 +1158,7 @@ export interface paths {
                                 favorite: boolean;
                                 rejected: boolean;
                                 trashEmptied: boolean;
+                                trashed: boolean;
                             }[];
                         };
                     };
@@ -1229,6 +1230,7 @@ export interface paths {
                                 favorite: boolean;
                                 rejected: boolean;
                                 trashEmptied: boolean;
+                                trashed: boolean;
                             }[];
                         };
                     };
@@ -1443,6 +1445,18 @@ export interface paths {
                         shiftMinutes?: number;
                         markReviewed?: boolean;
                         trash?: boolean;
+                        /** Format: uuid */
+                        addToAlbum?: string;
+                        /** Format: uuid */
+                        removeFromAlbum?: string;
+                        moveInAlbum?: {
+                            /** Format: uuid */
+                            albumId: string;
+                            /** Format: uuid */
+                            itemId: string;
+                            /** Format: uuid */
+                            afterItemId: string | null;
+                        };
                     };
                 };
             };
@@ -1523,17 +1537,19 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A flat list: the Inbox in capture order, or the Trash */
+        /** A flat list: the Inbox, the Trash, an album or a folder */
         get: {
             parameters: {
                 query?: {
                     showRejected?: "true" | "false";
+                    albumId?: string;
+                    folderId?: string;
                     offset?: number;
                     limit?: number;
                 };
                 header?: never;
                 path: {
-                    view: "timeline" | "inbox" | "trash";
+                    view: "timeline" | "inbox" | "trash" | "album" | "folder";
                 };
                 cookie?: never;
             };
@@ -1563,8 +1579,21 @@ export interface paths {
                                 favorite: boolean;
                                 rejected: boolean;
                                 trashEmptied: boolean;
+                                trashed: boolean;
                             }[];
                             total: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
                         };
                     };
                 };
@@ -1726,12 +1755,36 @@ export interface paths {
                         shiftMinutes?: number;
                         markReviewed?: boolean;
                         trash?: boolean;
+                        /** Format: uuid */
+                        addToAlbum?: string;
+                        /** Format: uuid */
+                        removeFromAlbum?: string;
+                        moveInAlbum?: {
+                            /** Format: uuid */
+                            albumId: string;
+                            /** Format: uuid */
+                            itemId: string;
+                            /** Format: uuid */
+                            afterItemId: string | null;
+                        };
                         selection: {
                             ids: string[];
                         } | {
                             query: {
                                 /** @enum {string} */
                                 view: "timeline" | "inbox" | "trash";
+                                showRejected?: boolean;
+                            } | {
+                                /** @enum {string} */
+                                view: "album";
+                                /** Format: uuid */
+                                albumId: string;
+                                showRejected?: boolean;
+                            } | {
+                                /** @enum {string} */
+                                view: "folder";
+                                /** Format: uuid */
+                                folderId: string;
                                 showRejected?: boolean;
                             };
                             exclude?: string[];
@@ -2187,6 +2240,327 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/api/albums": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All albums with counts and covers */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            albums: {
+                                id: string;
+                                title: string;
+                                description: string | null;
+                                count: number;
+                                coverItemId: string | null;
+                                coverHash: string | null;
+                                /** Format: date-time */
+                                updatedAt: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Create an album */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        title: string;
+                        description?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            title: string;
+                            description: string | null;
+                            count: number;
+                            coverItemId: string | null;
+                            coverHash: string | null;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/albums/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            title: string;
+                            description: string | null;
+                            count: number;
+                            coverItemId: string | null;
+                            coverHash: string | null;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Delete an album (its photos stay in the library) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": null;
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Rename, describe, or set the cover */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        title?: string;
+                        description?: string | null;
+                        /** Format: uuid */
+                        coverItemId?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            title: string;
+                            description: string | null;
+                            count: number;
+                            coverItemId: string | null;
+                            coverHash: string | null;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A folder (the photos folder itself if no id) with its path and child folders (D5.2) */
+        get: {
+            parameters: {
+                query?: {
+                    id?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            folder: {
+                                id: string;
+                                name: string;
+                                path: string;
+                                itemCount: number;
+                                folderCount: number;
+                            };
+                            ancestors: {
+                                id: string;
+                                name: string;
+                                path: string;
+                            }[];
+                            children: {
+                                id: string;
+                                name: string;
+                                path: string;
+                                itemCount: number;
+                                folderCount: number;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }

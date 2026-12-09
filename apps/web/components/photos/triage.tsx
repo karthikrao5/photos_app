@@ -11,10 +11,28 @@ import { api, previewUrl, thumbUrl } from '@/lib/browser-api';
 import { formatDay } from '@/lib/dates';
 import { actionFor, TRIAGE_SHORTCUTS } from '@/lib/shortcuts';
 import { useEdit } from '@/lib/use-edit';
-import { useFlatList } from '@/lib/use-flat-list';
+import { type FlatQuery, useFlatList } from '@/lib/use-flat-list';
+import { AlbumPicker } from './album-picker';
 
 type Local = Partial<Pick<GridItem, 'favorite' | 'rejected' | 'inbox'>>;
-type Prompt = null | { kind: 'tag' | 'person' | 'caption'; value: string };
+type Prompt = null | { kind: 'tag' | 'person' | 'caption' | 'album'; value: string };
+
+const UUID = /^[0-9a-f-]{36}$/i;
+
+/** `set=inbox` (default), `set=album:<id>` or `set=folder:<id>`. */
+function parseSet(set: string): FlatQuery | null {
+  if (set === 'inbox') return { view: 'inbox' };
+  const [kind, id] = set.split(':');
+  if (kind === 'album' && id && UUID.test(id)) return { view: 'album', albumId: id };
+  if (kind === 'folder' && id && UUID.test(id)) return { view: 'folder', folderId: id };
+  return null;
+}
+
+function backHref(q: FlatQuery | null): string {
+  if (q?.view === 'album') return `/albums/${q.albumId}`;
+  if (q?.view === 'folder') return `/folders?id=${q.folderId}`;
+  return '/inbox';
+}
 
 const AHEAD = 5;
 const BEHIND = 2;
@@ -29,7 +47,8 @@ export function Triage() {
   const params = useSearchParams();
   const set = params.get('set') ?? 'inbox';
   const { showRejected } = useShowRejected();
-  const list = useFlatList('inbox', showRejected);
+  const query = parseSet(set);
+  const list = useFlatList(query ?? { view: 'inbox' }, showRejected);
   const total = list.total ?? 0;
   const counts = useCounts();
   const { edit, undo } = useEdit();
@@ -92,7 +111,7 @@ export function Triage() {
     (action: ReturnType<typeof actionFor>) => {
       if (!action) return false;
       if (action === 'exit') {
-        router.push(set === 'inbox' ? '/inbox' : '/');
+        router.push(backHref(query));
         return true;
       }
       if (action === 'help') {
@@ -138,7 +157,7 @@ export function Triage() {
           setPrompt({ kind: 'caption', value: detail.data?.curated.caption ?? '' });
           return true;
         case 'album':
-          toast({ message: 'Albums are not available yet.' });
+          setPrompt({ kind: 'album', value: '' });
           return true;
       }
       return false;
@@ -167,13 +186,7 @@ export function Triage() {
     setPrompt(null);
   };
 
-  if (set !== 'inbox') {
-    return (
-      <p className="page-message">
-        Triage on searches, albums and folders arrives with those views.
-      </p>
-    );
-  }
+  if (!query) return <p className="page-message">Unknown triage set.</p>;
 
   return (
     <div className="triage" data-testid="triage" data-position={pos}>
@@ -182,12 +195,14 @@ export function Triage() {
           <div className="triage-done">
             <h2>That&apos;s everything</h2>
             <p className="muted">
-              {counts?.inbox
-                ? `${counts.inbox.toLocaleString()} still in the Inbox.`
-                : 'The Inbox is empty.'}
+              {query.view !== 'inbox'
+                ? `You reached the end of this ${query.view}.`
+                : counts?.inbox
+                  ? `${counts.inbox.toLocaleString()} still in the Inbox.`
+                  : 'The Inbox is empty.'}
             </p>
-            <button type="button" onClick={() => router.push('/inbox')}>
-              Back to the Inbox
+            <button type="button" onClick={() => router.push(backHref(query))}>
+              {query.view === 'inbox' ? 'Back to the Inbox' : 'Back'}
             </button>
           </div>
         ) : item?.hash ? (
@@ -201,7 +216,20 @@ export function Triage() {
         ) : (
           <div className="viewer-loading" />
         )}
-        {prompt && (
+        {prompt?.kind === 'album' && item && (
+          <div className="triage-prompt">
+            <AlbumPicker
+              onCancel={() => setPrompt(null)}
+              onPick={(a) => {
+                setPrompt(null);
+                void save(item.id, { addToAlbum: a.id }, { inbox: false }).then(() =>
+                  toast({ message: `Added to “${a.title}”` }),
+                );
+              }}
+            />
+          </div>
+        )}
+        {prompt && prompt.kind !== 'album' && (
           <form
             className="triage-prompt"
             onSubmit={(e) => {

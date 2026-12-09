@@ -33,7 +33,7 @@ export function NavLinks() {
   const link = (href: string, label: string, n?: number) => (
     <Link
       href={href}
-      className={path === href ? 'active' : ''}
+      className={path === href || (href !== '/' && path.startsWith(href + '/')) ? 'active' : ''}
       data-testid={`nav-${label.toLowerCase()}`}
     >
       {label}
@@ -44,6 +44,8 @@ export function NavLinks() {
     <>
       {link('/', 'Photos')}
       {link('/inbox', 'Inbox', counts?.inbox ?? 0)}
+      {link('/albums', 'Albums')}
+      {link('/folders', 'Folders')}
       {link('/trash', 'Trash', counts?.trash)}
       {link('/status', 'Status')}
       {link('/settings', 'Settings')}

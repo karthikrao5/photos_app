@@ -7,7 +7,7 @@ import { FlatGrid } from '@/components/photos/flat-grid';
 export default function TrashPage() {
   return (
     <FlatGrid
-      view="trash"
+      query={{ view: 'trash' }}
       title="Trash"
       empty="The Trash is empty."
       actions={({ total }) => <EmptyTrashButton disabled={total === 0} />}

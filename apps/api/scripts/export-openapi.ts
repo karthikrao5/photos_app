@@ -32,6 +32,10 @@ const app = await buildApp({
     counts: unused,
     emptyTrash: unused,
   },
+  organize: {
+    albums: { list: unused, get: unused, create: unused, update: unused, remove: unused },
+    folders: { get: unused },
+  },
   curation: {
     edits: { apply: unused, undo: unused, recent: unused, itemHistory: unused },
     suggest: unused,

@@ -402,3 +402,37 @@ export const editChanges = pgTable(
   },
   (t) => [index().on(t.operationId), index().on(t.itemId, t.field)],
 );
+
+/** Albums (D5.1): flat, made and ordered only by the owner. Scans never touch them. */
+export const albums = pgTable('albums', {
+  id: uuid().primaryKey().defaultRandom(),
+  title: text().notNull(),
+  description: text(),
+  /** Owner-chosen cover; when unset (or not visible), the first member is used. */
+  coverItemId: uuid().references(() => items.id, { onDelete: 'set null' }),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Album members. `position` is a fractional index (compare with collate "C"), so moving one
+ * photo rewrites only its own row. Written only by the edit service.
+ */
+export const albumItems = pgTable(
+  'album_items',
+  {
+    albumId: uuid()
+      .notNull()
+      .references(() => albums.id, { onDelete: 'cascade' }),
+    itemId: uuid()
+      .notNull()
+      .references(() => items.id, { onDelete: 'cascade' }),
+    position: text().notNull(),
+    addedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.albumId, t.itemId] }),
+    index('album_items_order_idx').on(t.albumId, sql`${t.position} collate "C"`),
+    index().on(t.itemId),
+  ],
+);
