@@ -53,6 +53,18 @@ function Rows({ s }: { s: NonNullable<Status> }) {
         </td>
       </tr>
       <tr>
+        <th>Backups</th>
+        <td>
+          <Badge status={s.backup.status} />
+        </td>
+        <td className="muted">
+          {s.backup.lastSuccessAt
+            ? `last success ${new Date(s.backup.lastSuccessAt).toLocaleString()}`
+            : 'no successful backup yet'}
+          {s.backup.state === 'failing' && ' · last attempt failed'}
+        </td>
+      </tr>
+      <tr>
         <th>Storage</th>
         <td>
           <Badge status={s.storage.status} />

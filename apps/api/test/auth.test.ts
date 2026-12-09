@@ -24,6 +24,7 @@ describe('first-run setup (D9.1)', () => {
     ({ app } = await buildTestApp());
     expect((await app.inject('/api/auth/config')).json()).toEqual({
       setupRequired: true,
+      setupTokenRequired: false,
       method: { type: 'password' },
     });
 

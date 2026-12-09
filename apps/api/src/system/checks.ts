@@ -5,6 +5,8 @@ import type { CheckStatus, SystemStatusResponse } from '@photos/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/client.ts';
 import { getMetaUpdatedAt, META_WORKER_HEARTBEAT } from '../db/meta.ts';
+import { backupHealth } from '../backups/health.ts';
+import { listRuns } from '../backups/service.ts';
 
 /** The worker writes a heartbeat every minute; allow a few missed beats before flagging it. */
 export const WORKER_STALE_AFTER_MS = 3 * 60_000;
@@ -22,6 +24,7 @@ export interface SystemChecks {
   database(): Promise<SystemStatusResponse['database']>;
   workerHeartbeat(): Promise<Date | null>;
   pathAccess(p: string): Promise<{ readable: boolean; writable: boolean }>;
+  backup(): Promise<{ state: SystemStatusResponse['backup']['state']; lastSuccessAt: Date | null }>;
 }
 
 export function createSystemChecks(db: Db): SystemChecks {
@@ -45,6 +48,9 @@ export function createSystemChecks(db: Db): SystemChecks {
       ]);
       return { readable, writable };
     },
+    async backup() {
+      return backupHealth(await listRuns(db, 20));
+    },
   };
 }
 
@@ -63,8 +69,15 @@ export async function collectStatus(
     checks.pathAccess(config.DATA_DIR),
   ]);
 
-  const heartbeat =
-    database.status === 'ok' ? await checks.workerHeartbeat().catch(() => null) : null;
+  const dbOk = database.status === 'ok';
+  const heartbeat = dbOk ? await checks.workerHeartbeat().catch(() => null) : null;
+  const backup = dbOk ? await checks.backup().catch(() => null) : null;
+  const backupStatus: CheckStatus =
+    backup === null || backup.state === 'failing'
+      ? 'error'
+      : backup.state === 'ok'
+        ? 'ok'
+        : 'degraded';
   const workerStatus: CheckStatus =
     heartbeat === null
       ? 'error'
@@ -78,11 +91,16 @@ export async function collectStatus(
   const storageStatus: CheckStatus = storage.writable ? 'ok' : 'error';
 
   return {
-    status: worst(database.status, workerStatus, sourceStatus, storageStatus),
+    status: worst(database.status, workerStatus, sourceStatus, storageStatus, backupStatus),
     version: config.APP_VERSION,
     database,
     worker: { status: workerStatus, lastHeartbeatAt: heartbeat?.toISOString() ?? null },
     source: { status: sourceStatus, path: config.PHOTOS_SOURCE_DIR, ...source },
     storage: { status: storageStatus, path: config.DATA_DIR, writable: storage.writable },
+    backup: {
+      status: backupStatus,
+      state: backup?.state ?? 'failing',
+      lastSuccessAt: backup?.lastSuccessAt?.toISOString() ?? null,
+    },
   };
 }

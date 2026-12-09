@@ -21,6 +21,6 @@ export interface OwnerLoginMethod {
   /** URL segment: routes are mounted under /api/auth/<id>/. */
   id: string;
   /** What the login page should render, and whether first-run setup is still pending. */
-  describe(): Promise<{ method: LoginMethod; setupRequired: boolean }>;
+  describe(): Promise<{ method: LoginMethod; setupRequired: boolean; setupTokenRequired: boolean }>;
   routes: FastifyPluginAsyncZod<LoginMethodContext>;
 }

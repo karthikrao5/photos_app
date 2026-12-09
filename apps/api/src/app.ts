@@ -8,10 +8,12 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { type AuthOptions, registerAuth } from './auth/plugin.ts';
+import { type BackupApi, backupRoutes } from './routes/backups.ts';
 import { systemRoutes, type SystemRoutesOptions } from './routes/system.ts';
 
 export interface AppDeps extends SystemRoutesOptions {
   auth: AuthOptions;
+  backups: BackupApi;
   logger?: FastifyServerOptions['logger'];
   trustProxy?: FastifyServerOptions['trustProxy'];
 }
@@ -52,6 +54,7 @@ export async function buildApp(deps: AppDeps) {
   await app.register(swaggerUi, { routePrefix: '/api/docs' });
 
   await app.register(systemRoutes, { prefix: '/api', ...deps });
+  await app.register(backupRoutes, { prefix: '/api', backups: deps.backups });
 
   return app;
 }

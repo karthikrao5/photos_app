@@ -29,6 +29,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             setupRequired: boolean;
+                            setupTokenRequired: boolean;
                             method: {
                                 /** @enum {string} */
                                 type: "password";
@@ -205,6 +206,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         password: string;
+                        token?: string;
                     };
                 };
             };
@@ -218,6 +220,18 @@ export interface paths {
                         "application/json": {
                             /** @enum {boolean} */
                             ok: true;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
                         };
                     };
                 };
@@ -510,6 +524,14 @@ export interface paths {
                                 path: string;
                                 writable: boolean;
                             };
+                            backup: {
+                                /** @enum {string} */
+                                status: "ok" | "degraded" | "error";
+                                /** @enum {string} */
+                                state: "ok" | "never" | "overdue" | "failing";
+                                /** Format: date-time */
+                                lastSuccessAt: string | null;
+                            };
                         };
                     };
                 };
@@ -529,6 +551,113 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Backup health and recent runs */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            state: "ok" | "never" | "overdue" | "failing";
+                            /** Format: date-time */
+                            lastSuccessAt: string | null;
+                            running: boolean;
+                            schedule: string;
+                            retentionDays: number;
+                            runs: {
+                                id: string;
+                                /** @enum {string} */
+                                status: "running" | "succeeded" | "failed";
+                                /** @enum {string} */
+                                trigger: "scheduled" | "manual" | "initial";
+                                /** Format: date-time */
+                                startedAt: string;
+                                /** Format: date-time */
+                                finishedAt: string | null;
+                                fileName: string | null;
+                                sizeBytes: number | null;
+                                sha256: string | null;
+                                error: string | null;
+                                pruned: boolean;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Back up now */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            queued: true;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

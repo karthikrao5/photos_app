@@ -6,6 +6,7 @@ import {
   SetupRequest,
 } from '@photos/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { hashPassword, type ScryptParams, DEFAULT_SCRYPT, verifyPassword } from '../password.ts';
 import type { OwnerStore } from '../owner.ts';
 import type { LoginMethodContext, OwnerLoginMethod } from './types.ts';
@@ -15,7 +16,13 @@ export interface PasswordMethodOptions {
   scrypt?: ScryptParams;
   /** Attempts per client IP per window on setup, login and password change (D9.1). */
   rateLimit?: { max: number; timeWindow: string | number };
+  /** When set, first-run setup must present this token. */
+  setupToken?: string;
 }
+
+const digest = (v: string) => createHash('sha256').update(v).digest();
+const tokenMatches = (given: string | undefined, expected: string) =>
+  given !== undefined && timingSafeEqual(digest(given), digest(expected));
 
 const fail = (error: string, message: string) => ({ error, message });
 
@@ -33,10 +40,13 @@ export function passwordLoginMethod(opts: PasswordMethodOptions): OwnerLoginMeth
           tags: ['auth'],
           summary: 'First run: create the owner password and sign in',
           body: SetupRequest,
-          response: { 200: OkResponse, 409: ErrorResponse },
+          response: { 200: OkResponse, 403: ErrorResponse, 409: ErrorResponse },
         },
       },
       async (req, reply) => {
+        if (opts.setupToken && !tokenMatches(req.body.token, opts.setupToken)) {
+          return reply.code(403).send(fail('invalid_setup_token', 'The setup token is incorrect.'));
+        }
         const created = await opts.owner.setInitialPassword(
           await hashPassword(req.body.password, params),
         );
@@ -106,6 +116,7 @@ export function passwordLoginMethod(opts: PasswordMethodOptions): OwnerLoginMeth
       return {
         method: { type: 'password' },
         setupRequired: (await opts.owner.getPasswordHash()) === null,
+        setupTokenRequired: opts.setupToken !== undefined,
       };
     },
     routes,

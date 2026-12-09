@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   check,
   index,
   jsonb,
@@ -8,6 +9,7 @@ import {
   smallint,
   text,
   timestamp,
+  uuid,
 } from 'drizzle-orm/pg-core';
 
 /**
@@ -53,4 +55,26 @@ export const sessions = pgTable(
     userAgent: text(),
   },
   (t) => [index().on(t.kind), index().on(t.expiresAt)],
+);
+
+/** One row per backup attempt (ADR-0007, D7.1). */
+export const backupStatus = pgEnum('backup_status', ['running', 'succeeded', 'failed']);
+export const backupTrigger = pgEnum('backup_trigger', ['scheduled', 'manual', 'initial']);
+
+export const backupRuns = pgTable(
+  'backup_runs',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    status: backupStatus().notNull().default('running'),
+    trigger: backupTrigger().notNull(),
+    startedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp({ withTimezone: true }),
+    fileName: text(),
+    sizeBytes: bigint({ mode: 'number' }),
+    sha256: text(),
+    error: text(),
+    /** Set when retention deleted the file. */
+    prunedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [index().on(t.startedAt)],
 );

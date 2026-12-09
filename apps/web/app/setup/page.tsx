@@ -15,7 +15,7 @@ export default async function SetupPage() {
       <p className="muted">
         Create the owner password. It protects your library on every device you sign in from.
       </p>
-      <SetupForm />
+      <SetupForm tokenRequired={config.setupTokenRequired} />
     </main>
   );
 }

@@ -58,7 +58,7 @@ export function LoginForm({ returnTo }: { returnTo: string }) {
   );
 }
 
-export function SetupForm() {
+export function SetupForm({ tokenRequired }: { tokenRequired: boolean }) {
   const router = useRouter();
   const { error, pending, run } = useSubmit();
 
@@ -68,7 +68,8 @@ export function SetupForm() {
     const password = String(form.get('password'));
     void run(async () => {
       if (password !== form.get('confirm')) return 'The passwords don’t match.';
-      const { error } = await api.POST('/api/auth/password/setup', { body: { password } });
+      const token = tokenRequired ? String(form.get('token')) : undefined;
+      const { error } = await api.POST('/api/auth/password/setup', { body: { password, token } });
       if (error) return errorMessage(error);
       router.replace('/');
       router.refresh();
@@ -78,6 +79,15 @@ export function SetupForm() {
 
   return (
     <form onSubmit={onSubmit} className="stack">
+      {tokenRequired && (
+        <label>
+          Setup token
+          <input name="token" type="password" autoComplete="off" required autoFocus />
+          <span className="muted small">
+            The SETUP_TOKEN value from the server&apos;s configuration.
+          </span>
+        </label>
+      )}
       <label>
         Password
         <input
@@ -86,7 +96,7 @@ export function SetupForm() {
           autoComplete="new-password"
           minLength={MIN_PASSWORD_LENGTH}
           required
-          autoFocus
+          autoFocus={!tokenRequired}
         />
       </label>
       <label>

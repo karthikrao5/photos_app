@@ -12,7 +12,8 @@ const out = path.resolve(here, '../../../packages/api-client/openapi.json');
 const unused = () => Promise.reject(new Error('not available during export'));
 const app = await buildApp({
   config: { APP_VERSION: 'dev', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' },
-  checks: { database: unused, workerHeartbeat: unused, pathAccess: unused },
+  checks: { database: unused, workerHeartbeat: unused, pathAccess: unused, backup: unused },
+  backups: { get: unused, request: unused },
   auth: {
     sessions: {
       create: unused,

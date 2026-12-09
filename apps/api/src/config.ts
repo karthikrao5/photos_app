@@ -18,6 +18,19 @@ const Env = z.object({
    * secure cookies). Defaults to private networks, where Caddy / an Ingress controller run.
    */
   TRUST_PROXY: z.string().default('loopback,linklocal,uniquelocal'),
+  /** When set, first-run setup requires this token (closes the window before a password exists). */
+  SETUP_TOKEN: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  /** Backups (ADR-0007, D7.1): a folder separate from the database's own storage. */
+  BACKUP_DIR: z.string().min(1).default('/backups'),
+  BACKUP_SCHEDULE: z.string().min(1).default('0 3 * * *'),
+  BACKUP_RETENTION_DAYS: z.coerce.number().int().min(1).default(14),
+  /** Timezone for the backup schedule. */
+  TZ: z.string().default('UTC'),
+  /** Folder holding pg_dump / pg_restore; empty means use PATH. */
+  PG_BIN_DIR: z.string().default(''),
 });
 
 export type Config = z.infer<typeof Env>;

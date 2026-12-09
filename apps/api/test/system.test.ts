@@ -11,6 +11,7 @@ function fakeChecks(overrides: Partial<SystemChecks> = {}): SystemChecks {
     database: async () => ({ status: 'ok', latencyMs: 1 }),
     workerHeartbeat: async () => new Date(now.getTime() - 30_000),
     pathAccess: async (p) => ({ readable: true, writable: p === config.DATA_DIR }),
+    backup: async () => ({ state: 'ok', lastSuccessAt: new Date(now.getTime() - 3600_000) }),
     ...overrides,
   };
 }
@@ -66,6 +67,25 @@ describe('collectStatus', () => {
     expect(never.status).toBe('error');
   });
 
+  it('flags failing backups as an error and missing or overdue backups as degraded', async () => {
+    const failing = await collectStatus(
+      fakeChecks({ backup: async () => ({ state: 'failing', lastSuccessAt: null }) }),
+      config,
+      now,
+    );
+    expect(failing.backup).toMatchObject({ status: 'error', state: 'failing' });
+    expect(failing.status).toBe('error');
+
+    for (const state of ['never', 'overdue'] as const) {
+      const s = await collectStatus(
+        fakeChecks({ backup: async () => ({ state, lastSuccessAt: null }) }),
+        config,
+        now,
+      );
+      expect(s.backup.status).toBe('degraded');
+    }
+  });
+
   it('reports a database failure', async () => {
     const s = await collectStatus(
       fakeChecks({ database: async () => ({ status: 'error', latencyMs: null, error: 'down' }) }),
@@ -95,7 +115,7 @@ describe('HTTP routes', () => {
   it('GET /api/health is public and touches no dependencies', async () => {
     const fail = () => Promise.reject(new Error('should not be called'));
     ({ app } = await buildTestApp({
-      checks: { database: fail, workerHeartbeat: fail, pathAccess: fail },
+      checks: { database: fail, workerHeartbeat: fail, pathAccess: fail, backup: fail },
     }));
     const res = await app.inject('/api/health');
     expect(res.statusCode).toBe(200);

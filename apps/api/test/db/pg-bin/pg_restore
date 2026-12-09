@@ -1,0 +1,5 @@
+#!/bin/sh
+# Development and tests only: runs pg_restore inside the dev database container (`pnpm db:up`), for
+# hosts without the Postgres client tools. Archives stream over stdin/stdout, and "localhost"
+# inside the container is the database itself. Production images ship the real tools.
+exec docker exec -i -e PGPASSWORD "${PG_CONTAINER:-photos-dev-db-1}" pg_restore "$@"

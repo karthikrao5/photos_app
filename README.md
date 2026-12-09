@@ -15,7 +15,7 @@ docker/Caddyfile      Reverse proxy: /api/* -> api, everything else -> web
 ## Run with Docker Compose
 
 ```sh
-cp .env.example .env     # set PHOTOS_DIR and POSTGRES_PASSWORD
+cp .env.example .env     # set PHOTOS_DIR, BACKUPS_DIR and POSTGRES_PASSWORD
 docker compose up -d --build
 ```
 
@@ -32,8 +32,9 @@ Open http://localhost:8080. On first run it asks you to create the owner passwor
 
 - **Originals** are bind-mounted read-only at `/photos` (ADR-0002, D2.1). The status page warns if the mount is writable or unreachable. Files must be readable by uid 1000.
 - **Generated data** (thumbnails, previews) goes in the `appdata` volume at `/data`, which is safe to delete (ADR-0007, D7.2).
+- **Backups** (ADR-0007): the worker writes a `pg_dump` to `BACKUPS_DIR` daily, and once right after a fresh install. It keeps 14 days, plus always the newest 3. Settings → Backups shows the history and has "Back up now", and every page shows a banner if backups are failing or overdue. Restore steps: [docs/operations/restore.md](docs/operations/restore.md).
 - **External Postgres:** remove `db` from `COMPOSE_PROFILES` and set `DATABASE_URL`.
-- **Deploying the backend separately:** the `photos-api` image needs only `DATABASE_URL`, a read-only `/photos` mount and a writable `/data`. Run `dist/migrate.js` once per release (a k8s Job or init container), then any number of `api` and `worker` replicas. Route `/api/*` to the API (port 3001) and everything else to `web` (port 3000), with `API_INTERNAL_URL` pointing at the API.
+- **Deploying the backend separately:** the `photos-api` image needs only `DATABASE_URL`, a read-only `/photos` mount and a writable `/data`. The worker also needs a writable `/backups`. Run `dist/migrate.js` once per release (a k8s Job or init container), then any number of `api` and `worker` replicas. Route `/api/*` to the API (port 3001) and everything else to `web` (port 3000), with `API_INTERNAL_URL` pointing at the API.
 - **Probes:** `GET /api/health` (liveness) and `GET /api/ready` (database reachable) are public. `GET /api/status` and every other route require the owner's session.
 
 ## Owner sign-in
@@ -57,7 +58,7 @@ pnpm db:migrate
 pnpm dev            # api :3001, worker, web :3000 (web proxies /api to the api)
 ```
 
-Dev settings live in `apps/api/.env.development`. Override them in `apps/api/.env.local`.
+Dev settings live in `apps/api/.env.development`. Override them in `apps/api/.env.local`. The host doesn't need the Postgres client tools: in dev and in `pnpm test:db`, `pg_dump` and `pg_restore` run inside the dev database container (`apps/api/test/db/pg-bin/`).
 
 | Command                        | What it does                                                     |
 | ------------------------------ | ---------------------------------------------------------------- |

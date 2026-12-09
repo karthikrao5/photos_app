@@ -1,36 +1,56 @@
-import { PgBoss } from 'pg-boss';
+import {
+  failInterruptedRuns,
+  hasAnySuccessfulBackup,
+  runBackup,
+  type BackupTrigger,
+} from './backups/service.ts';
+import { createSessionStore } from './auth/sessions.ts';
 import { loadConfig } from './config.ts';
 import { createDb } from './db/client.ts';
 import { META_WORKER_HEARTBEAT, setMeta } from './db/meta.ts';
-import { createSessionStore } from './auth/sessions.ts';
+import { startBoss } from './jobs/client.ts';
 import { Queues } from './jobs/queues.ts';
 
 // Background worker: runs from the same image as the API with a different command, so it can
-// be scaled or deployed separately. Later it will run scans and thumbnail generation.
+// be scaled or deployed separately.
 const config = loadConfig();
 const { db, pool } = createDb(config.DATABASE_URL);
-const boss = new PgBoss({ connectionString: config.DATABASE_URL, schema: 'pgboss' });
-// pg-boss retries on its own after connection loss; log a single line, not the whole client.
-boss.on('error', (err: Error & { code?: string }) =>
-  console.error(`[pg-boss] ${err.code ?? 'error'}: ${err.message}`),
-);
+const boss = await startBoss(config.DATABASE_URL, 'worker');
 
-await boss.start();
-await boss.createQueue(Queues.heartbeat);
-
+// Heartbeat, shown on the status page.
 await boss.work(Queues.heartbeat, async () => {
   await setMeta(db, META_WORKER_HEARTBEAT, { at: new Date().toISOString() });
 });
 await boss.schedule(Queues.heartbeat, '* * * * *');
 await boss.send(Queues.heartbeat, {});
 
+// Expired owner/viewer sessions.
 const sessions = createSessionStore(db);
-await boss.createQueue(Queues.purgeSessions);
 await boss.work(Queues.purgeSessions, async () => {
   const n = await sessions.purgeExpired();
   if (n > 0) console.log(`purged ${n} expired sessions`);
 });
 await boss.schedule(Queues.purgeSessions, '17 3 * * *');
+
+// Database backups (ADR-0007, D7.1).
+await failInterruptedRuns(db);
+await boss.work<{ trigger?: BackupTrigger }>(Queues.backup, async ([job]) => {
+  const { run, pruned } = await runBackup(db, config, job?.data.trigger ?? 'scheduled');
+  if (run.status === 'succeeded') {
+    console.log(`backup ${run.fileName} written (${run.sizeBytes} bytes); pruned ${pruned.length}`);
+  } else {
+    console.error(`backup failed: ${run.error}`);
+  }
+});
+await boss.schedule(
+  Queues.backup,
+  config.BACKUP_SCHEDULE,
+  { trigger: 'scheduled' },
+  { tz: config.TZ },
+);
+// A fresh install gets its first backup right away instead of waiting for the schedule.
+if (!(await hasAnySuccessfulBackup(db))) await boss.send(Queues.backup, { trigger: 'initial' });
+
 console.log('worker started');
 
 const shutdown = async (signal: string) => {

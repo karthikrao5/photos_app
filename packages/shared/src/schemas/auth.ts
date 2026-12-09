@@ -21,6 +21,8 @@ export type LoginMethod = z.infer<typeof LoginMethod>;
 export const AuthConfigResponse = z.object({
   /** True until the owner has created a password on first run (D9.1). */
   setupRequired: z.boolean(),
+  /** First-run setup needs the server's SETUP_TOKEN (shown in the deployment config). */
+  setupTokenRequired: z.boolean(),
   method: LoginMethod,
 });
 export type AuthConfigResponse = z.infer<typeof AuthConfigResponse>;
@@ -37,7 +39,10 @@ const NewPassword = z
   .min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`)
   .max(1024);
 
-export const SetupRequest = z.object({ password: NewPassword });
+export const SetupRequest = z.object({
+  password: NewPassword,
+  token: z.string().max(1024).optional(),
+});
 export type SetupRequest = z.infer<typeof SetupRequest>;
 
 export const PasswordLoginRequest = z.object({ password: z.string().min(1).max(1024) });

@@ -170,3 +170,25 @@ button.link:hover {
 .brand {
   font-weight: 600;
 }
+
+.banner {
+  padding: 0.6rem 1.5rem;
+  font-size: 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+.banner.warn {
+  background: color-mix(in srgb, var(--degraded) 14%, transparent);
+}
+.banner.info {
+  background: color-mix(in srgb, var(--muted) 10%, transparent);
+}
+.banner a {
+  color: inherit;
+  font-weight: 600;
+}
+.row {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 1rem;
+}

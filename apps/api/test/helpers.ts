@@ -3,6 +3,7 @@ import { buildApp, type AppDeps } from '../src/app.ts';
 import { passwordLoginMethod } from '../src/auth/methods/password.ts';
 import type { OwnerStore } from '../src/auth/owner.ts';
 import { SESSION_IDLE_TTL_MS, type Session, type SessionStore } from '../src/auth/sessions.ts';
+import type { BackupApi } from '../src/routes/backups.ts';
 import type { SystemChecks } from '../src/system/checks.ts';
 
 export const testConfig = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' };
@@ -69,6 +70,29 @@ export function okChecks(): SystemChecks {
     database: async () => ({ status: 'ok', latencyMs: 1 }),
     workerHeartbeat: async () => new Date(),
     pathAccess: async (p) => ({ readable: true, writable: p === testConfig.DATA_DIR }),
+    backup: async () => ({ state: 'ok', lastSuccessAt: new Date() }),
+  };
+}
+
+/** In-memory backups API: `queued` is true while a requested backup hasn't "run". */
+export function memoryBackupApi(): BackupApi & { queued: boolean } {
+  return {
+    queued: false,
+    async get() {
+      return {
+        state: 'ok',
+        lastSuccessAt: null,
+        running: this.queued,
+        schedule: '0 3 * * *',
+        retentionDays: 14,
+        runs: [],
+      };
+    },
+    async request() {
+      if (this.queued) return false;
+      this.queued = true;
+      return true;
+    },
   };
 }
 
@@ -80,6 +104,7 @@ export async function buildTestApp(
     owner?: ReturnType<typeof memoryOwnerStore>;
     sessions?: ReturnType<typeof memorySessionStore>;
     rateLimit?: { max: number; timeWindow: string | number };
+    setupToken?: string;
   } = {},
 ) {
   const owner = overrides.owner ?? memoryOwnerStore();
@@ -88,12 +113,14 @@ export async function buildTestApp(
     config: testConfig,
     checks: okChecks(),
     ...overrides,
+    backups: overrides.backups ?? memoryBackupApi(),
     auth: {
       sessions,
       loginMethod: passwordLoginMethod({
         owner,
         scrypt: FAST_SCRYPT,
         rateLimit: overrides.rateLimit,
+        setupToken: overrides.setupToken,
       }),
     },
   });

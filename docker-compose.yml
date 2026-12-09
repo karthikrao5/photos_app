@@ -16,6 +16,10 @@ x-api-env: &api-env
   # (and drop "db" from COMPOSE_PROFILES).
   DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-photos}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-photos}}
   LOG_LEVEL: ${LOG_LEVEL:-info}
+  TZ: ${TZ:-UTC}
+  SETUP_TOKEN: ${SETUP_TOKEN:-}
+  BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 3 * * *}
+  BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
 
 x-app-volumes:
   &app-volumes # Originals are mounted read-only: the app must never be able to modify them (ADR-0002, D2.1).
@@ -77,7 +81,12 @@ services:
     command: ['node', '--enable-source-maps', 'dist/worker.js']
     restart: unless-stopped
     environment: *api-env
-    volumes: *app-volumes
+    volumes:
+      - ${PHOTOS_DIR:?set PHOTOS_DIR in .env to the folder holding your photos}:/photos:ro
+      - appdata:/data
+      # Database backups (ADR-0007, D7.1): keep this outside Docker's volume storage, ideally on
+      # another disk or a NAS share. Must be writable by uid 1000.
+      - ${BACKUPS_DIR:?set BACKUPS_DIR in .env to a folder for database backups}:/backups
     depends_on:
       <<: *depends-on-db
       migrate:

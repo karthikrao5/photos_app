@@ -4,3 +4,4 @@ apps/api/drizzle/meta/
 .next/
 dist/
 docs/
+apps/web/next-env.d.ts

@@ -36,5 +36,45 @@ export const SystemStatusResponse = z.object({
     path: z.string(),
     writable: z.boolean(),
   }),
+  backup: z.object({
+    status: CheckStatus,
+    state: z.enum(['ok', 'never', 'overdue', 'failing']),
+    lastSuccessAt: z.iso.datetime().nullable(),
+  }),
 });
 export type SystemStatusResponse = z.infer<typeof SystemStatusResponse>;
+
+/**
+ * Backup health (ADR-0007, D7.1). Anything but 'ok' is flagged on every owner page.
+ * - never: no backup has completed yet
+ * - overdue: no successful backup within ~a day
+ * - failing: the most recent attempt failed
+ */
+export const BackupState = z.enum(['ok', 'never', 'overdue', 'failing']);
+export type BackupState = z.infer<typeof BackupState>;
+
+export const BackupRun = z.object({
+  id: z.string(),
+  status: z.enum(['running', 'succeeded', 'failed']),
+  trigger: z.enum(['scheduled', 'manual', 'initial']),
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime().nullable(),
+  fileName: z.string().nullable(),
+  sizeBytes: z.number().nullable(),
+  sha256: z.string().nullable(),
+  error: z.string().nullable(),
+  pruned: z.boolean(),
+});
+export type BackupRun = z.infer<typeof BackupRun>;
+
+export const BackupSummary = z.object({
+  state: BackupState,
+  lastSuccessAt: z.iso.datetime().nullable(),
+  running: z.boolean(),
+  schedule: z.string(),
+  retentionDays: z.number(),
+});
+export type BackupSummary = z.infer<typeof BackupSummary>;
+
+export const BackupsResponse = BackupSummary.extend({ runs: z.array(BackupRun) });
+export type BackupsResponse = z.infer<typeof BackupsResponse>;

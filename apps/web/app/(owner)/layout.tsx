@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SignOutButton } from '@/components/auth-forms';
+import { BackupBanner } from '@/components/backup-banner';
 import { requireOwner } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -20,6 +21,7 @@ export default async function OwnerLayout({ children }: { children: ReactNode })
           <SignOutButton />
         </nav>
       </header>
+      <BackupBanner />
       {children}
     </>
   );
