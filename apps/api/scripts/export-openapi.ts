@@ -14,6 +14,15 @@ const app = await buildApp({
   config: { APP_VERSION: 'dev', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' },
   checks: { database: unused, workerHeartbeat: unused, pathAccess: unused, backup: unused },
   backups: { get: unused, request: unused },
+  library: {
+    startScan: unused,
+    pauseScan: unused,
+    resumeScan: unused,
+    cancelScan: unused,
+    currentScan: unused,
+    stats: unused,
+    rebuildThumbnails: unused,
+  },
   auth: {
     sessions: {
       create: unused,

@@ -116,7 +116,8 @@ describe('backup and restore (Postgres)', () => {
   });
 
   it('applies retention after a successful backup, leaving foreign files alone', async () => {
-    const old = (d: number) => backupFileName(new Date(Date.now() - d * 24 * 60 * 60 * 1000));
+    const start = Date.now();
+    const old = (d: number) => backupFileName(new Date(start - d * 24 * 60 * 60 * 1000));
     for (const d of [20, 30, 40, 50]) await writeFile(path.join(backupDir, old(d)), 'x');
     await writeFile(path.join(backupDir, 'my-notes.txt'), 'keep me');
 

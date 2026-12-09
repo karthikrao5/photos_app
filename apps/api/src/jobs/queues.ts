@@ -5,6 +5,8 @@ export const Queues = {
   heartbeat: 'system.heartbeat',
   purgeSessions: 'auth.purge-expired-sessions',
   backup: 'backup.run',
+  scan: 'scan.run',
+  derive: 'derive.generate',
 } as const;
 
 type QueueName = (typeof Queues)[keyof typeof Queues];
@@ -14,6 +16,16 @@ const queueOptions: Record<QueueName, Omit<Queue, 'name'>> = {
   [Queues.purgeSessions]: {},
   // At most one backup queued or running.
   [Queues.backup]: { policy: 'exclusive', retryLimit: 0 },
+  // One scan at a time. Scans can run for hours on a first import; the heartbeat lets pg-boss
+  // notice a dead worker and retry, and the scan resumes from its recorded phase.
+  [Queues.scan]: {
+    policy: 'exclusive',
+    expireInSeconds: 7 * 24 * 3600,
+    heartbeatSeconds: 60,
+    retryLimit: 5,
+    retryDelay: 10,
+  },
+  [Queues.derive]: { retryLimit: 2, retryDelay: 30 },
 };
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {

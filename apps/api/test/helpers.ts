@@ -4,6 +4,7 @@ import { passwordLoginMethod } from '../src/auth/methods/password.ts';
 import type { OwnerStore } from '../src/auth/owner.ts';
 import { SESSION_IDLE_TTL_MS, type Session, type SessionStore } from '../src/auth/sessions.ts';
 import type { BackupApi } from '../src/routes/backups.ts';
+import type { LibraryApi } from '../src/routes/library.ts';
 import type { SystemChecks } from '../src/system/checks.ts';
 
 export const testConfig = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' };
@@ -74,6 +75,20 @@ export function okChecks(): SystemChecks {
   };
 }
 
+/** Library API stub for route tests that don't touch the library (real one: test/db). */
+export function unavailableLibraryApi(): LibraryApi {
+  const no = () => Promise.reject(new Error('library not available in this test'));
+  return {
+    startScan: no,
+    pauseScan: no,
+    resumeScan: no,
+    cancelScan: no,
+    currentScan: no,
+    stats: no,
+    rebuildThumbnails: no,
+  };
+}
+
 /** In-memory backups API: `queued` is true while a requested backup hasn't "run". */
 export function memoryBackupApi(): BackupApi & { queued: boolean } {
   return {
@@ -114,6 +129,7 @@ export async function buildTestApp(
     checks: okChecks(),
     ...overrides,
     backups: overrides.backups ?? memoryBackupApi(),
+    library: overrides.library ?? unavailableLibraryApi(),
     auth: {
       sessions,
       loginMethod: passwordLoginMethod({

@@ -31,6 +31,8 @@ const Env = z.object({
   TZ: z.string().default('UTC'),
   /** Folder holding pg_dump / pg_restore; empty means use PATH. */
   PG_BIN_DIR: z.string().default(''),
+  /** Parallel file hashing during scans and thumbnail generation. */
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
 });
 
 export type Config = z.infer<typeof Env>;

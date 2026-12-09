@@ -1,0 +1,74 @@
+import type { Dirent, ReadStream, Stats } from 'node:fs';
+import { createReadStream } from 'node:fs';
+import { open, opendir, stat } from 'node:fs/promises';
+import path from 'node:path';
+
+/**
+ * The ONLY module that touches the owner's photos folder, and it can only read (ADR-0002, D2.1).
+ * Files are opened with flag 'r' and nothing here can write, rename or delete. A test
+ * (test/readonly-guard.test.ts) keeps it that way and keeps other modules from reaching the
+ * folder directly. The deployment also mounts the folder read-only.
+ */
+export interface Source {
+  readonly root: string;
+  /** Absolute path for read-only consumers (hashing, EXIF, image decoding). */
+  absolute(rel: string): string;
+  isAvailable(): Promise<boolean>;
+  stat(rel: string): Promise<Stats>;
+  list(rel: string): AsyncIterable<Dirent>;
+  readHead(rel: string, bytes: number): Promise<Buffer>;
+  openRead(rel: string, range?: { start: number; end: number }): ReadStream;
+}
+
+/** Names never indexed: hidden files, NAS and OS housekeeping folders. */
+const SKIP = new Set([
+  '@eaDir',
+  '#recycle',
+  '#snapshot',
+  '$RECYCLE.BIN',
+  'System Volume Information',
+  'lost+found',
+]);
+export const isSkippedName = (name: string) => name.startsWith('.') || SKIP.has(name);
+
+export function createSource(root: string): Source {
+  const base = path.resolve(root);
+  const absolute = (rel: string) => {
+    const abs = path.resolve(base, rel);
+    if (abs !== base && !abs.startsWith(base + path.sep)) {
+      throw new Error(`Path escapes the photos folder: ${rel}`);
+    }
+    return abs;
+  };
+
+  return {
+    root: base,
+    absolute,
+    async isAvailable() {
+      try {
+        const s = await stat(base);
+        if (!s.isDirectory()) return false;
+        const dir = await opendir(base);
+        await dir.close();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    stat: (rel) => stat(absolute(rel)),
+    async *list(rel) {
+      for await (const entry of await opendir(absolute(rel))) yield entry;
+    },
+    async readHead(rel, bytes) {
+      const fh = await open(absolute(rel), 'r');
+      try {
+        const buf = Buffer.alloc(bytes);
+        const { bytesRead } = await fh.read(buf, 0, bytes, 0);
+        return buf.subarray(0, bytesRead);
+      } finally {
+        await fh.close();
+      }
+    },
+    openRead: (rel, range) => createReadStream(absolute(rel), { flags: 'r', ...range }),
+  };
+}

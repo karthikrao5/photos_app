@@ -31,6 +31,7 @@ Open http://localhost:8080. On first run it asks you to create the owner passwor
 | `db`      | `postgres:18` | Bundled database (profile `db`)                       |
 
 - **Originals** are bind-mounted read-only at `/photos` (ADR-0002, D2.1). The status page warns if the mount is writable or unreachable. Files must be readable by uid 1000.
+- **Scanning** (ADR-0002): "Scan now" on the Status page indexes the photos folder. Scans are resumable (pause, resume, survive restarts), skip unchanged files, and handle moves, edits, duplicates and missing files without losing curation. JPEG, HEIC and PNG are indexed; other files are counted and ignored. If the folder looks unmounted (empty or unreadable), the scan refuses to run instead of marking everything missing.
 - **Generated data** (thumbnails, previews) goes in the `appdata` volume at `/data`, which is safe to delete (ADR-0007, D7.2).
 - **Backups** (ADR-0007): the worker writes a `pg_dump` to `BACKUPS_DIR` daily, and once right after a fresh install. It keeps 14 days, plus always the newest 3. Settings → Backups shows the history and has "Back up now", and every page shows a banner if backups are failing or overdue. Restore steps: [docs/operations/restore.md](docs/operations/restore.md).
 - **External Postgres:** remove `db` from `COMPOSE_PROFILES` and set `DATABASE_URL`.

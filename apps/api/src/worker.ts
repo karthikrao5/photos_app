@@ -1,3 +1,4 @@
+import { inArray } from 'drizzle-orm';
 import {
   failInterruptedRuns,
   hasAnySuccessfulBackup,
@@ -8,8 +9,14 @@ import { createSessionStore } from './auth/sessions.ts';
 import { loadConfig } from './config.ts';
 import { createDb } from './db/client.ts';
 import { META_WORKER_HEARTBEAT, setMeta } from './db/meta.ts';
+import { scanRuns } from './db/schema.ts';
 import { startBoss } from './jobs/client.ts';
 import { Queues } from './jobs/queues.ts';
+import { enqueueDerivatives } from './library/api.ts';
+import { generateDerivatives } from './library/derive.ts';
+import { runScan } from './library/scanner.ts';
+import { createMetadataReader } from './library/extract.ts';
+import { createSource } from './library/source.ts';
 
 // Background worker: runs from the same image as the API with a different command, so it can
 // be scaled or deployed separately.
@@ -51,11 +58,45 @@ await boss.schedule(
 // A fresh install gets its first backup right away instead of waiting for the schedule.
 if (!(await hasAnySuccessfulBackup(db))) await boss.send(Queues.backup, { trigger: 'initial' });
 
+// Scanning the photos folder (ADR-0002) and generating thumbnails.
+const source = createSource(config.PHOTOS_SOURCE_DIR);
+const metadata = createMetadataReader(Math.min(config.WORKER_CONCURRENCY, 4));
+const scanDeps = {
+  db,
+  source,
+  metadata,
+  defaultZone: config.TZ,
+  concurrency: config.WORKER_CONCURRENCY,
+  log: (m: string) => console.log(m),
+  onReconciled: async () => {
+    const n = await enqueueDerivatives(db, boss);
+    if (n) console.log(`queued thumbnails for ${n} images`);
+  },
+};
+await boss.work<{ runId: string }>(Queues.scan, async ([job]) => {
+  if (job) await runScan(scanDeps, job.data.runId);
+});
+await boss.work<{ hash: string }>(
+  Queues.derive,
+  { localConcurrency: config.WORKER_CONCURRENCY },
+  async ([job]) => {
+    if (job) await generateDerivatives(db, source, config.DATA_DIR, job.data.hash);
+  },
+);
+// Resume scans interrupted by a restart; the exclusive queue ignores duplicates.
+for (const run of await db
+  .select({ id: scanRuns.id })
+  .from(scanRuns)
+  .where(inArray(scanRuns.status, ['queued', 'running']))) {
+  await boss.send(Queues.scan, { runId: run.id });
+}
+
 console.log('worker started');
 
 const shutdown = async (signal: string) => {
   console.log(`worker shutting down (${signal})`);
   await boss.stop({ graceful: true });
+  await metadata.close();
   await pool.end();
   process.exit(0);
 };

@@ -192,3 +192,36 @@ button.link:hover {
   align-items: center;
   margin-top: 1rem;
 }
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+  margin: 1.5rem 0;
+}
+.card h2 {
+  margin: 0;
+}
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+.row.tight {
+  margin-top: 0;
+  gap: 0.5rem;
+}
+.stack.tight {
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+button.secondary {
+  background: transparent;
+  color: var(--fg);
+}
+progress {
+  width: 100%;
+  height: 0.5rem;
+  accent-color: var(--fg);
+}

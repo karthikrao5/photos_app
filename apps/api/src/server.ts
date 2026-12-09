@@ -1,6 +1,7 @@
 import { buildApp } from './app.ts';
 import { createBackupApi } from './backups/api.ts';
 import { startBoss } from './jobs/client.ts';
+import { createLibraryApi } from './library/api.ts';
 import { createLoginMethod } from './auth/index.ts';
 import { createOwnerStore } from './auth/owner.ts';
 import { createSessionStore } from './auth/sessions.ts';
@@ -23,6 +24,7 @@ const app = await buildApp({
     }),
   },
   backups: createBackupApi(db, boss, config),
+  library: createLibraryApi(db, boss, config.DATA_DIR),
   logger: { level: config.LOG_LEVEL },
   trustProxy: config.TRUST_PROXY,
 });

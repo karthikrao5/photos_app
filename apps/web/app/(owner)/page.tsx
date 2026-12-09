@@ -1,3 +1,4 @@
+import { ScanPanel } from '@/components/scan-panel';
 import { serverApi } from '@/lib/api';
 
 export const dynamic = 'force-dynamic';
@@ -90,6 +91,7 @@ export default async function Home() {
           </>
         )}
       </p>
+      <ScanPanel />
       {status ? (
         <table>
           <Rows s={status} />

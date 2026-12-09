@@ -43,6 +43,9 @@ RUN apt-get update \
       > /etc/apt/sources.list.d/pgdg.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends postgresql-client-18 \
+      # HEIC decoding for thumbnails (sharp's bundled libvips has no HEVC decoder) and perl for
+      # ExifTool (EXIF extraction).
+      libheif-examples libheif-plugin-libde265 perl \
  && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 ARG APP_VERSION=dev
 ENV NODE_ENV=production APP_VERSION=${APP_VERSION} \
