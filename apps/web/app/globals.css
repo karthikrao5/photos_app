@@ -1336,3 +1336,20 @@ select {
   background: transparent;
   color: inherit;
 }
+button.secondary.danger {
+  background: transparent;
+  color: var(--error);
+  border-color: var(--error);
+}
+.missing-table td:nth-child(1),
+.missing-table td:nth-child(2) {
+  width: 1%;
+}
+.missing-table .paths {
+  min-width: 14rem;
+}
+label.inline-label {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+}

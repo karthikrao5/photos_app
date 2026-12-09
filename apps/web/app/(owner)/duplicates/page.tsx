@@ -46,7 +46,7 @@ export default function DuplicatesPage() {
         </div>
         {d && d.groups > 0 && (
           <div className="row tight">
-            <label className="row tight small">
+            <label className="row tight small inline-label">
               Sort
               <select
                 value={sort}
