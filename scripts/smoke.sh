@@ -18,6 +18,7 @@ PHOTOS_DIR=$WORK/photos
 BACKUPS_DIR=$WORK/backups
 COMPOSE_PROFILES=db
 POSTGRES_PASSWORD=smoke-test
+APP_DB_PASSWORD=smoke-app
 HTTP_PORT=$PORT
 HTTPS_PORT=$((PORT + 363))
 IMAGE_TAG=smoke
@@ -74,7 +75,12 @@ done
 step "Setup and sign-in"
 api -H 'content-type: application/json' -d '{"password":"smoke test password"}' \
   "$BASE/api/auth/password/setup" | grep -q '"ok":true' || fail "setup failed"
-[[ $(api -o /dev/null -w '%{http_code}' "$BASE/") == 200 ]] || fail "owner page not reachable"
+# Library routes live under /api/libraries/<id> (plan M1); first-run setup creates one.
+L="/api/libraries/$(api "$BASE/api/libraries" | json "d['libraries'][0]['id']")"
+# The home page opens the first library (/l/<id>).
+home=$(api -L -o /dev/null -w '%{http_code} %{url_effective}' "$BASE/")
+home_re='^200 .*/l/[0-9a-f-]{36}$'
+[[ $home =~ $home_re ]] || fail "owner page not reachable ($home)"
 
 step "Status: database, worker, read-only originals"
 wait_for /api/status "d['database']['status']=='ok' and d['worker']['status']=='ok'" 60

@@ -1,7 +1,7 @@
 /**
  * Scale benchmarks (plan chunk 12, D1.2). Run after `pnpm seed:perf`:
  *
- *   pnpm bench [--runs 20] [--json out.json]
+ *   pnpm bench [--runs 20] [--json out.json] [--library <id>]
  *
  * Calls go through the real HTTP app (routing, validation, serialization) with an owner
  * session, against the dev database, using the same requests the web app makes. Exits non-zero
@@ -17,14 +17,26 @@ import { createBrowseApi } from '../src/library/browse.ts';
 import { createCurationApi } from '../src/library/curation.ts';
 import { createSource } from '../src/library/source.ts';
 import { loadConfig } from '../src/config.ts';
+import { scopedDb, withLibrary } from '../src/db/scope.ts';
+import { libraryDataDir } from '../src/jobs/library-jobs.ts';
+import { createLibrariesService } from '../src/library/libraries.ts';
+import type { InLibrary } from '../src/routes/scoping.ts';
+import { pickLibrary } from '../scripts/library-arg.ts';
 
 const args = process.argv.slice(2);
 const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const RUNS = Number(flag('--runs')) || 20;
 const config = loadConfig();
 const { db, pool } = createDb(config.DATABASE_URL);
+const library = await pickLibrary(db, args);
+const lib = scopedDb();
+const inLibrary: InLibrary = (id, fn) => withLibrary(pool, id, null, fn);
 
-const total = (await db.execute<{ n: number }>(sql`select count(*)::int n from items`)).rows[0]!.n;
+const total = (
+  await inLibrary(library.id, () =>
+    lib.execute<{ n: number }>(sql`select count(*)::int n from items`),
+  )
+).rows[0]!.n;
 if (total < 90_000) {
   console.error(`Only ${total} items: run \`pnpm seed:perf\` first.`);
   process.exit(1);
@@ -37,16 +49,20 @@ const unused = new Proxy(
   { get: () => () => Promise.reject(new Error('not used in bench')) },
 ) as never;
 const app = await buildApp({
+  inLibrary,
+  libraries: createLibrariesService(db),
   config,
   checks: unused,
   auth: { sessions, loginMethod: passwordLoginMethod({ owner: unused }) },
   backups: unused,
   library: unused,
-  browse: createBrowseApi(db, createSource(config.PHOTOS_SOURCE_DIR), config.DATA_DIR),
-  curation: createCurationApi(db, config.TZ),
+  browse: createBrowseApi(lib, createSource(config.PHOTOS_SOURCE_DIR), () =>
+    libraryDataDir(config.DATA_DIR),
+  ),
+  curation: createCurationApi(lib, config.TZ),
   organize: unused,
   maintenance: unused,
-  share: { enabled: false, invites: unused, sessions, browse: unused },
+  share: { enabled: false, invites: unused, sessions, browse: unused, redeem: unused },
 });
 const { token } = await sessions.create('owner', 'bench');
 const headers = {
@@ -56,6 +72,7 @@ const headers = {
 };
 
 async function call(method: 'GET' | 'POST', url: string, payload?: object) {
+  url = url.replace(/^\/api\//, `/api/libraries/${library.id}/`);
   const res = await app.inject({ method, url, payload, headers });
   if (res.statusCode >= 400)
     throw new Error(`${method} ${url} → ${res.statusCode} ${res.body.slice(0, 200)}`);
@@ -164,8 +181,10 @@ await measure('Counts (Inbox, Trash, rejected, missing)', 50, RUNS, async () => 
 
 // ---- Bulk edit and undo (D4.3, D4.4) ----
 const ids = (
-  await db.execute<{ id: string }>(
-    sql`select id from items where trashed_at is null order by random() limit 10000`,
+  await inLibrary(library.id, () =>
+    lib.execute<{ id: string }>(
+      sql`select id from items where trashed_at is null order by random() limit 10000`,
+    ),
   )
 ).rows.map((r) => r.id);
 const BULK_RUNS = Math.max(3, Math.floor(RUNS / 4));
@@ -237,8 +256,10 @@ await measure(
 );
 
 // Clean up bench tags and the history the bench created.
-await db.execute(sql`delete from tags where name like 'bench-%'`);
-await db.execute(sql`delete from edit_operations where summary like '%bench-%'`);
+await inLibrary(library.id, async () => {
+  await lib.execute(sql`delete from tags where name like 'bench-%'`);
+  await lib.execute(sql`delete from edit_operations where summary like '%bench-%'`);
+});
 await sessions.revoke(token);
 
 const out = flag('--json');

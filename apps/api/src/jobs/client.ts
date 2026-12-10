@@ -8,6 +8,9 @@ export async function startBoss(databaseUrl: string, role: 'api' | 'worker'): Pr
   const boss = new PgBoss({
     connectionString: databaseUrl,
     schema: 'pgboss',
+    // The migrate step creates this schema and gives it to the app's role (src/db/roles.ts);
+    // that role may not create schemas itself.
+    createSchema: false,
     supervise: role === 'worker',
     schedule: role === 'worker',
   });

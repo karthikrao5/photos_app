@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { serverApi } from '@/lib/api';
 import { formatAgo } from '@/lib/format';
+import { libraryUrls } from '@/lib/library';
 
 /**
  * Shown on every owner page while backups aren't healthy (ADR-0007, D7.1: "flags a failed or
  * overdue backup prominently"). Not dismissible: it goes away when a backup succeeds.
  */
-export async function BackupBanner() {
+export async function BackupBanner({ libraryId }: { libraryId: string }) {
   const { data } = await (await serverApi()).GET('/api/backups', { cache: 'no-store' });
   if (!data || data.state === 'ok') return null;
 
@@ -24,7 +25,7 @@ export async function BackupBanner() {
       role="alert"
     >
       {message} Your curation exists only in the database until it is backed up.{' '}
-      <Link href="/settings/backups">Backups</Link>
+      <Link href={libraryUrls(libraryId).href('/settings/backups')}>Backups</Link>
     </div>
   );
 }

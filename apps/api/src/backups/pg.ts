@@ -4,7 +4,7 @@ import type { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 /**
- * Runs pg_dump / pg_restore with the connection from DATABASE_URL. The password goes in the
+ * Runs pg_dump / pg_restore with the owner connection (DATABASE_ADMIN_URL). The password goes in the
  * environment, not the command line, so it doesn't show in process listings. Archives are
  * streamed through stdin/stdout, so the binaries can run anywhere (PG_BIN_DIR may point at
  * wrappers, e.g. `docker exec` in development).
@@ -56,6 +56,8 @@ export function pgDump(databaseUrl: string, binDir: string, out: Writable): Prom
     '--exclude-schema=pgboss',
     '--exclude-table-data=derivatives',
     '--no-owner',
+    // Grants name the app's role, which may not exist yet; the migrate step re-applies them.
+    '--no-privileges',
     `--dbname=${dbname}`,
   ];
   return run(bin(binDir, 'pg_dump'), args, env, { stdout: out });
@@ -67,6 +69,8 @@ export function pgRestore(databaseUrl: string, binDir: string, input: Readable):
     '--clean',
     '--if-exists',
     '--no-owner',
+    // Grants name the app's role, which may not exist yet; the migrate step re-applies them.
+    '--no-privileges',
     '--single-transaction',
     '--exit-on-error',
     `--dbname=${dbname}`,

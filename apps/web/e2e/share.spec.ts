@@ -1,5 +1,5 @@
 import { type Browser, expect, type Page, test } from '@playwright/test';
-import { signIn } from './helpers';
+import { signIn, libraryApi } from './helpers';
 
 /** A browser context without the owner's session: what an invited person sees. */
 async function viewer(browser: Browser): Promise<Page> {
@@ -22,20 +22,21 @@ test.describe('share invites (ADR-0009 D9.3–D9.5)', () => {
 
     // An album with two photos, one captioned.
     const origin = new URL(page.url()).origin;
+    const L = libraryApi(page);
     const h = { origin };
     const title = `Shared ${Date.now() % 100000}`;
     const label = `E2E viewer ${Date.now() % 100000}`;
     const album = await (
-      await page.request.post('/api/albums', { data: { title }, headers: h })
+      await page.request.post(`${L}/albums`, { data: { title }, headers: h })
     ).json();
-    const list = await (await page.request.get('/api/lists/timeline?limit=2')).json();
+    const list = await (await page.request.get(`${L}/lists/timeline?limit=2`)).json();
     const ids: string[] = list.items.map((i: { id: string }) => i.id);
-    await page.request.post('/api/edits', {
+    await page.request.post(`${L}/edits`, {
       data: { selection: { ids }, addToAlbum: album.id },
       headers: h,
     });
     const caption = `Caption ${Date.now() % 100000}`;
-    await page.request.patch(`/api/items/${ids[0]}`, { data: { set: { caption } }, headers: h });
+    await page.request.patch(`${L}/items/${ids[0]}`, { data: { set: { caption } }, headers: h });
 
     // Create the invite in Settings → Sharing; the code is shown once.
     await page.reload();
@@ -60,7 +61,7 @@ test.describe('share invites (ADR-0009 D9.3–D9.5)', () => {
     await v1.keyboard.press('Escape');
     // No owner navigation, and owner pages stay closed.
     await expect(v1.locator('.topbar')).toHaveCount(0);
-    expect((await v1.request.get('/api/counts')).status()).toBe(401);
+    expect((await v1.request.get(`${L}/counts`)).status()).toBe(401);
 
     // By typing the code (lower case, no dashes).
     const v2 = await viewer(browser);
@@ -82,6 +83,6 @@ test.describe('share invites (ADR-0009 D9.3–D9.5)', () => {
     await expect(v1.locator('.form-error')).toContainText('ended');
     await expect(v1.getByLabel('Invite code')).toBeVisible();
 
-    await page.request.delete(`/api/albums/${album.id}`, { headers: h });
+    await page.request.delete(`${L}/albums/${album.id}`, { headers: h });
   });
 });

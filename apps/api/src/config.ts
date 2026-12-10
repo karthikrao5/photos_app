@@ -6,7 +6,24 @@ const Env = z.object({
   PORT: z.coerce.number().int().positive().default(3001),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   APP_VERSION: z.string().default('dev'),
+  /**
+   * The API and worker's connection: a role that owns no tables and can't bypass row-level
+   * security (ADR-0010, D10.5; src/db/roles.ts).
+   */
   DATABASE_URL: z.url(),
+  /**
+   * The table owner's connection, for migrations, server commands and backups. Required by the
+   * migrate step, the worker and the CLI; the API never uses it.
+   */
+  DATABASE_ADMIN_URL: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  /** When set, the migrate step creates or updates DATABASE_URL's role with this password. */
+  APP_DB_PASSWORD: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
   /** The owner's originals. Mounted read-only; the app never writes here (ADR-0002, D2.1). */
   PHOTOS_SOURCE_DIR: z.string().min(1).default('/photos'),
   /** The photos folder's path on the host, for the Empty trash export (D4.6). Optional. */
@@ -46,6 +63,14 @@ const Env = z.object({
 });
 
 export type Config = z.infer<typeof Env>;
+
+/** The owner connection, for the processes that need it. */
+export function adminDatabaseUrl(config: Pick<Config, 'DATABASE_ADMIN_URL'>): string {
+  if (!config.DATABASE_ADMIN_URL) {
+    throw new Error('DATABASE_ADMIN_URL is not set: the table owner connection is required here.');
+  }
+  return config.DATABASE_ADMIN_URL;
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = Env.safeParse(env);

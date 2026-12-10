@@ -7,12 +7,14 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { AlbumIcon } from '@/components/icons';
 import { useAlbums } from '@/components/photos/album-picker';
-import { api, thumbUrl } from '@/lib/browser-api';
+import { api } from '@/lib/browser-api';
+import { useLibrary } from '@/lib/use-library';
 
 /** Albums (D5.1): flat, made and ordered only by the owner. */
 export default function AlbumsPage() {
   const albums = useAlbums();
   const router = useRouter();
+  const lib = useLibrary();
   const qc = useQueryClient();
   const [title, setTitle] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +34,7 @@ export default function AlbumsPage() {
             });
             if (error || !data) return setError(errorMessage(error));
             void qc.invalidateQueries({ queryKey: ['albums'] });
-            router.push(`/albums/${data.id}`);
+            router.push(lib.href(`/albums/${data.id}`));
           }}
         >
           <input
@@ -55,10 +57,14 @@ export default function AlbumsPage() {
       <ul className="album-cards">
         {albums.data?.map((a) => (
           <li key={a.id}>
-            <Link href={`/albums/${a.id}`} className="album-card" data-testid="album-card">
+            <Link
+              href={lib.href(`/albums/${a.id}`)}
+              className="album-card"
+              data-testid="album-card"
+            >
               <span className="album-cover">
                 {a.coverHash ? (
-                  <img src={thumbUrl(a.coverHash)} alt="" loading="lazy" />
+                  <img src={lib.thumb(a.coverHash)} alt="" loading="lazy" />
                 ) : (
                   <AlbumIcon size={40} />
                 )}

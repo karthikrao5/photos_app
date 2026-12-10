@@ -28,6 +28,7 @@ PHOTOS_DIR=$WORK/photos
 BACKUPS_DIR=$WORK/backups
 COMPOSE_PROFILES=db
 POSTGRES_PASSWORD=drill
+APP_DB_PASSWORD=drill-app
 HTTP_PORT=$PORT
 HTTPS_PORT=$((PORT + 363))
 IMAGE_TAG=drill
@@ -118,31 +119,33 @@ for _ in $(seq 1 15); do
 done
 [[ $code == 200 ]] || fail "first-run setup failed (HTTP $code: $(cat "$WORK/setup.json"))"
 sign_in
+# Library routes live under /api/libraries/<id> (plan M1); first-run setup creates one.
+L="/api/libraries/$(api "$BASE/api/libraries" | json "d['libraries'][0]['id']")"
 
 step "Scanning the fixture library"
-api -X POST "$BASE/api/scans" >/dev/null
-wait_for /api/scans/current "d['scan'] and d['scan']['status']=='completed'" 120
-wait_for /api/library/stats "d['thumbnails']['pending']==0" 300
+api -X POST "$BASE$L/scans" >/dev/null
+wait_for $L/scans/current "d['scan'] and d['scan']['status']=='completed'" 120
+wait_for $L/library/stats "d['thumbnails']['pending']==0" 300
 
 step "Curating a sample"
-ids=$(api "$BASE/api/lists/timeline?offset=0&limit=12" | json "' '.join(i['id'] for i in d['items'])")
+ids=$(api "$BASE$L/lists/timeline?offset=0&limit=12" | json "' '.join(i['id'] for i in d['items'])")
 read -r -a id <<<"$ids"
 [[ ${#id[@]} -ge 12 ]] || fail "expected at least 12 items, got ${#id[@]}"
 q() { printf '"%s",' "$@" | sed 's/,$//'; }
-post /api/edits "{\"selection\":{\"ids\":[$(q "${id[@]:0:6}")]},\"addTags\":[\"beach\",\"summer\"],\"addPeople\":[\"Anna\"]}" >/dev/null
-post /api/edits "{\"selection\":{\"ids\":[\"${id[0]}\"]},\"set\":{\"title\":\"Drill title\",\"caption\":\"A caption\",\"favorite\":true,\"location\":{\"lat\":null,\"lon\":null,\"place\":\"Lisbon\"}}}" >/dev/null
-post /api/edits "{\"selection\":{\"ids\":[\"${id[1]}\"]},\"set\":{\"date\":{\"precision\":\"month\",\"year\":2019,\"month\":7}}}" >/dev/null
-post /api/edits "{\"selection\":{\"ids\":[\"${id[2]}\"]},\"set\":{\"rejected\":true}}" >/dev/null
-post /api/edits "{\"selection\":{\"ids\":[\"${id[3]}\"]},\"trash\":true}" >/dev/null
-post /api/edits "{\"selection\":{\"ids\":[$(q "${id[@]:6:4}")]},\"markReviewed\":true}" >/dev/null
-undone=$(post /api/edits "{\"selection\":{\"ids\":[\"${id[4]}\"]},\"set\":{\"caption\":\"undo me\"}}" | json "d['operation']['id']")
-api -X POST "$BASE/api/edits/$undone/undo" >/dev/null
-album=$(post /api/albums '{"title":"Drill album","description":"Restored?"}' | json "d['id']")
-post /api/edits "{\"selection\":{\"ids\":[$(q "${id[5]}" "${id[0]}" "${id[7]}")]},\"addToAlbum\":\"$album\"}" >/dev/null
-post /api/edits "{\"selection\":{\"ids\":[\"${id[7]}\"]},\"moveInAlbum\":{\"albumId\":\"$album\",\"itemId\":\"${id[7]}\",\"afterItemId\":null}}" >/dev/null
-api -X PATCH -H 'content-type: application/json' -d "{\"coverItemId\":\"${id[0]}\"}" "$BASE/api/albums/$album" >/dev/null
-code=$(post /api/invites "{\"label\":\"Grandma\",\"albumIds\":[\"$album\"]}" | json "d['code']")
-api -X PATCH -H 'content-type: application/json' -d '{"hemisphere":"south"}' "$BASE/api/settings" >/dev/null
+post $L/edits "{\"selection\":{\"ids\":[$(q "${id[@]:0:6}")]},\"addTags\":[\"beach\",\"summer\"],\"addPeople\":[\"Anna\"]}" >/dev/null
+post $L/edits "{\"selection\":{\"ids\":[\"${id[0]}\"]},\"set\":{\"title\":\"Drill title\",\"caption\":\"A caption\",\"favorite\":true,\"location\":{\"lat\":null,\"lon\":null,\"place\":\"Lisbon\"}}}" >/dev/null
+post $L/edits "{\"selection\":{\"ids\":[\"${id[1]}\"]},\"set\":{\"date\":{\"precision\":\"month\",\"year\":2019,\"month\":7}}}" >/dev/null
+post $L/edits "{\"selection\":{\"ids\":[\"${id[2]}\"]},\"set\":{\"rejected\":true}}" >/dev/null
+post $L/edits "{\"selection\":{\"ids\":[\"${id[3]}\"]},\"trash\":true}" >/dev/null
+post $L/edits "{\"selection\":{\"ids\":[$(q "${id[@]:6:4}")]},\"markReviewed\":true}" >/dev/null
+undone=$(post $L/edits "{\"selection\":{\"ids\":[\"${id[4]}\"]},\"set\":{\"caption\":\"undo me\"}}" | json "d['operation']['id']")
+api -X POST "$BASE$L/edits/$undone/undo" >/dev/null
+album=$(post $L/albums '{"title":"Drill album","description":"Restored?"}' | json "d['id']")
+post $L/edits "{\"selection\":{\"ids\":[$(q "${id[5]}" "${id[0]}" "${id[7]}")]},\"addToAlbum\":\"$album\"}" >/dev/null
+post $L/edits "{\"selection\":{\"ids\":[\"${id[7]}\"]},\"moveInAlbum\":{\"albumId\":\"$album\",\"itemId\":\"${id[7]}\",\"afterItemId\":null}}" >/dev/null
+api -X PATCH -H 'content-type: application/json' -d "{\"coverItemId\":\"${id[0]}\"}" "$BASE$L/albums/$album" >/dev/null
+code=$(post $L/invites "{\"label\":\"Grandma\",\"albumIds\":[\"$album\"]}" | json "d['code']")
+api -X PATCH -H 'content-type: application/json' -d '{"hemisphere":"south"}' "$BASE$L/settings" >/dev/null
 
 fingerprint >"$WORK/before.txt"
 [[ $(grep -c '^op|' "$WORK/before.txt") -ge 8 ]] || fail "expected edit history: $(grep '^op|' "$WORK/before.txt")"
@@ -178,6 +181,7 @@ fi
 step "Start everything and sign in with the original password (steps 3–4)"
 "${DC[@]}" up -d --wait >"$WORK/up2.log" 2>&1 || { cat "$WORK/up2.log"; fail "compose up failed"; }
 sign_in
+[[ "$L" == "/api/libraries/$(api "$BASE/api/libraries" | json "d['libraries'][0]['id']")" ]] || fail "library id changed in the restore"
 
 step "Curated data, albums, history, invites and settings match the backup"
 fingerprint >"$WORK/after.txt"
@@ -185,8 +189,8 @@ diff -u "$WORK/before.txt" "$WORK/after.txt" >"$WORK/diff.txt" || { head -40 "$W
 echo "  identical ($(wc -l <"$WORK/after.txt") rows)"
 
 step "Undo still works on restored history (D3.4)"
-last=$(api "$BASE/api/edits/recent" | json "[o for o in d['operations'] if o['undoable'] and not o['undone']][0]['id']")
-[[ $(api -o /dev/null -w '%{http_code}' -X POST "$BASE/api/edits/$last/undo") == 200 ]] || fail "undo after restore failed"
+last=$(api "$BASE$L/edits/recent" | json "[o for o in d['operations'] if o['undoable'] and not o['undone']][0]['id']")
+[[ $(api -o /dev/null -w '%{http_code}' -X POST "$BASE$L/edits/$last/undo") == 200 ]] || fail "undo after restore failed"
 
 step "The share invite still opens its album (D9.3)"
 rm -f "$WORK/viewer"
@@ -196,14 +200,14 @@ curl -sS -b "$WORK/viewer" "$BASE/api/public/s/albums" | json "[a['title'] for a
   || fail "invite albums after restore"
 
 step "Thumbnails rebuild after a scan (step 5, D7.2)"
-[[ $(api "$BASE/api/library/stats" | json "d['thumbnails']['ready']") == 0 ]] || fail "expected no generated images yet"
-api -X POST "$BASE/api/scans" >/dev/null
-wait_for /api/scans/current "d['scan'] and d['scan']['status']=='completed'" 120
-api "$BASE/api/scans/current" | json "d['scan']['result']['new']" | grep -qx 0 || fail "the scan created new items: nothing should be curated twice"
-items=$(api "$BASE/api/library/stats" | json "d['items']")
-wait_for /api/library/stats "d['thumbnails']['pending']==0 and d['thumbnails']['ready']==$items" 300
-hash=$(api "$BASE/api/lists/timeline?offset=0&limit=1" | json "d['items'][0]['hash']")
-[[ $(api -o /dev/null -w '%{http_code}' "$BASE/api/media/h/$hash/thumb") == 200 ]] || fail "thumbnail not served"
+[[ $(api "$BASE$L/library/stats" | json "d['thumbnails']['ready']") == 0 ]] || fail "expected no generated images yet"
+api -X POST "$BASE$L/scans" >/dev/null
+wait_for $L/scans/current "d['scan'] and d['scan']['status']=='completed'" 120
+api "$BASE$L/scans/current" | json "d['scan']['result']['new']" | grep -qx 0 || fail "the scan created new items: nothing should be curated twice"
+items=$(api "$BASE$L/library/stats" | json "d['items']")
+wait_for $L/library/stats "d['thumbnails']['pending']==0 and d['thumbnails']['ready']==$items" 300
+hash=$(api "$BASE$L/lists/timeline?offset=0&limit=1" | json "d['items'][0]['hash']")
+[[ $(api -o /dev/null -w '%{http_code}' "$BASE$L/media/h/$hash/thumb") == 200 ]] || fail "thumbnail not served"
 echo "  $items thumbnails rebuilt; the scan found 0 new items"
 
 printf '\n✓ restore drill passed\n'

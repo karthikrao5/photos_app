@@ -7,9 +7,11 @@ import { useSearchParams } from 'next/navigation';
 import { FolderIcon } from '@/components/icons';
 import { api } from '@/lib/browser-api';
 import { FlatGrid } from './flat-grid';
+import { useLibrary } from '@/lib/use-library';
 
 /** The read-only mirror of the photos folder (D5.2): real names, no editing. */
 export function FolderView() {
+  const lib = useLibrary();
   const id = useSearchParams().get('id') ?? undefined;
   const q = useQuery({
     queryKey: ['folder', id ?? 'root'],
@@ -23,7 +25,8 @@ export function FolderView() {
   if (!f)
     return <div className="page-message">No folders yet. Run a scan from the Status page.</div>;
 
-  const href = (fid: string, path: string) => (path === '' ? '/folders' : `/folders?id=${fid}`);
+  const href = (fid: string, path: string) =>
+    lib.href(path === '' ? '/folders' : `/folders?id=${fid}`);
   const header = (
     <div className="album-head">
       <span className="kind-label" data-testid="kind-label">
@@ -46,7 +49,7 @@ export function FolderView() {
     <ul className="folder-list" data-testid="folder-list">
       {f.children.map((c) => (
         <li key={c.id}>
-          <Link href={`/folders?id=${c.id}`} className="folder-link">
+          <Link href={lib.href(`/folders?id=${c.id}`)} className="folder-link">
             <FolderIcon size={20} />
             <span>{c.name}</span>
             <span className="muted small">
@@ -70,7 +73,7 @@ export function FolderView() {
       empty={f.children.length ? '' : 'No photos in this folder.'}
       actions={({ total }) =>
         total > 0 && (
-          <Link href={`/triage?set=folder:${f.folder.id}`} className="button secondary">
+          <Link href={lib.href(`/triage?set=folder:${f.folder.id}`)} className="button secondary">
             Triage
           </Link>
         )

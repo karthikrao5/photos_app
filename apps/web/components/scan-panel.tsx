@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLibraryVersion } from '@/components/toasts';
 import { formatAgo } from '@/lib/format';
+import { useLibrary } from '@/lib/use-library';
 
 const api = createApiClient('');
 
@@ -26,6 +27,7 @@ const PHASE: Record<string, string> = {
  * scans can be paused and resumed without redoing finished work.
  */
 export function ScanPanel() {
+  const lib = useLibrary();
   const [scan, setScan] = useState<Scan | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -128,13 +130,13 @@ export function ScanPanel() {
           {stats.missing > 0 && (
             <>
               {' · '}
-              <Link href="/missing">{stats.missing.toLocaleString()} missing</Link>
+              <Link href={lib.href('/missing')}>{stats.missing.toLocaleString()} missing</Link>
             </>
           )}
           {stats.duplicateFiles > 0 && (
             <>
               {' · '}
-              <Link href="/duplicates">
+              <Link href={lib.href('/duplicates')}>
                 {stats.duplicateFiles.toLocaleString()} duplicate files
               </Link>
             </>

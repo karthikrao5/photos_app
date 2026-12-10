@@ -11,7 +11,8 @@ export interface OwnerStore {
   clearPassword(): Promise<void>;
 }
 
-export function createOwnerStore(db: Db): OwnerStore {
+/** `onFirstSetup` runs once the first password is set (it creates the owner's library). */
+export function createOwnerStore(db: Db, onFirstSetup?: () => Promise<void>): OwnerStore {
   return {
     async getPasswordHash() {
       const [row] = await db.select({ hash: owner.passwordHash }).from(owner);
@@ -28,6 +29,7 @@ export function createOwnerStore(db: Db): OwnerStore {
           setWhere: isNull(owner.passwordHash),
         })
         .returning({ id: owner.id });
+      if (inserted.length === 1) await onFirstSetup?.();
       return inserted.length === 1;
     },
 

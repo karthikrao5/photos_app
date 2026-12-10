@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useLibraryVersion, useToast } from './toasts';
+import { useLibrary } from '@/lib/use-library';
 
 /**
  * Empty trash (D4.6): the app never deletes originals. It downloads the list of files to
@@ -10,10 +11,11 @@ import { useLibraryVersion, useToast } from './toasts';
 export function EmptyTrashButton({ disabled }: { disabled: boolean }) {
   const [confirming, setConfirming] = useState(false);
   const toast = useToast();
+  const lib = useLibrary();
   const { bump } = useLibraryVersion();
   const run = async () => {
     setConfirming(false);
-    const res = await fetch('/api/trash/empty', { method: 'POST' });
+    const res = await fetch(lib.api('/trash/empty'), { method: 'POST' });
     if (!res.ok) {
       toast({ message: 'Could not prepare the list.', tone: 'error' });
       return;

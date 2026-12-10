@@ -71,6 +71,34 @@
       "when": 1796815842335,
       "tag": "0009_count_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796863317513,
+      "tag": "0010_btree-gin",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796863318055,
+      "tag": "0011_libraries",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796863347766,
+      "tag": "0012_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796867502919,
+      "tag": "0013_composite-library-refs",
+      "breakpoints": true
     }
   ]
 }

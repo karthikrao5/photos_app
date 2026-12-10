@@ -1,4 +1,4 @@
-import { drizzle } from 'drizzle-orm/node-postgres';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as schema from './schema.ts';
 
@@ -13,4 +13,5 @@ export function createDb(databaseUrl: string) {
   return { db, pool };
 }
 
-export type Db = ReturnType<typeof createDb>['db'];
+/** A database handle: the pool, or one library-scoped connection (src/db/scope.ts). */
+export type Db = NodePgDatabase<typeof schema>;

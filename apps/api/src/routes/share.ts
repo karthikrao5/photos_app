@@ -23,6 +23,11 @@ export interface ShareDeps {
   sessions: SessionStore;
   browse: BrowseApi;
   enabled: boolean;
+  /**
+   * Opens a share code: the invite and its library, or null. Records the visit. Runs outside
+   * any library scope (src/sharing/invites.ts findInviteByCode).
+   */
+  redeem: (code: string) => Promise<{ id: string; libraryId: string } | null>;
   /** Typed-code attempts per client IP per minute (D9.4). */
   redeemRateLimit?: { max: number; timeWindow: string | number };
 }
@@ -134,14 +139,17 @@ export const viewerRoutes: FastifyPluginAsyncZod<{ share: ShareDeps }> = async (
       },
     },
     async (req, reply) => {
-      const invite = await invites.redeem(req.body.code);
+      const invite = await share.redeem(req.body.code);
       if (!invite) {
         return reply.code(404).send({
           error: 'invalid_code',
           message: 'That code doesn’t work. Check it, or ask for a new one.',
         });
       }
-      const { token } = await sessions.create('viewer', req.headers['user-agent'], invite.id);
+      const { token } = await sessions.create('viewer', req.headers['user-agent'], {
+        inviteId: invite.id,
+        libraryId: invite.libraryId,
+      });
       setSessionCookie(req, reply, token, VIEWER_SESSION_COOKIE);
       return { ok: true as const };
     },

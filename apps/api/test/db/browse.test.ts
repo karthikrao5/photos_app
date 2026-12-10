@@ -22,7 +22,7 @@ afterAll(async () => {
 beforeEach(() => lib.setup());
 afterEach(() => lib.teardown());
 
-async function signedInApp(browse = createBrowseApi(db, lib.source(), lib.dataDir)) {
+async function signedInApp(browse = createBrowseApi(db, lib.source(), () => lib.dataDir)) {
   const owner = memoryOwnerStore(await hashPassword('correct horse battery', FAST_SCRYPT));
   const { app } = await buildTestApp({ owner, browse });
   const login = await app.inject({
@@ -95,7 +95,9 @@ describe('timeline (D5.3)', () => {
   });
 
   it('is owner-only', async () => {
-    const { app } = await buildTestApp({ browse: createBrowseApi(db, lib.source(), lib.dataDir) });
+    const { app } = await buildTestApp({
+      browse: createBrowseApi(db, lib.source(), () => lib.dataDir),
+    });
     expect((await app.inject('/api/timeline/index')).statusCode).toBe(401);
     expect((await app.inject('/api/media/h/' + 'a'.repeat(64) + '/thumb')).statusCode).toBe(401);
     await app.close();
@@ -181,7 +183,7 @@ describe('media', () => {
     const id = await lib.itemAt('a.jpg');
 
     const unmounted = await signedInApp(
-      createBrowseApi(db, createSource(path.join(lib.root, 'gone')), lib.dataDir),
+      createBrowseApi(db, createSource(path.join(lib.root, 'gone')), () => lib.dataDir),
     );
     const res = await unmounted.get(`/api/media/items/${id}/original`);
     expect(res.statusCode).toBe(503);

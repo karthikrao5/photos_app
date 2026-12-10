@@ -29,7 +29,7 @@ async function app(photosDirHost?: string) {
   const owner = memoryOwnerStore(await hashPassword('correct horse battery', FAST_SCRYPT));
   const { app } = await buildTestApp({
     owner,
-    browse: createBrowseApi(db, lib.source(), lib.dataDir),
+    browse: createBrowseApi(db, lib.source(), () => lib.dataDir),
     curation,
     photosDirHost,
   });

@@ -16,7 +16,7 @@ docs/                 ADRs, operations (restore, performance), search language, 
 ## Run with Docker Compose
 
 ```sh
-cp .env.example .env     # set PHOTOS_DIR, BACKUPS_DIR and POSTGRES_PASSWORD
+cp .env.example .env     # set PHOTOS_DIR, BACKUPS_DIR, POSTGRES_PASSWORD and APP_DB_PASSWORD
 docker compose up -d --build
 ```
 
@@ -43,8 +43,8 @@ Open http://localhost:8080. On first run it asks you to create the owner passwor
 - **Scale** (ADR-0001, D1.2): built and measured for 100,000 photos. Results and how to rerun them: [docs/operations/performance.md](docs/operations/performance.md).
 - **Generated data** (thumbnails, previews) goes in the `appdata` volume at `/data`, which is safe to delete (ADR-0007, D7.2).
 - **Backups** (ADR-0007): the worker writes a `pg_dump` to `BACKUPS_DIR` daily, and once right after a fresh install. It keeps 14 days, plus always the newest 3. Settings → Backups shows the history and has "Back up now", and every page shows a banner if backups are failing or overdue. Restore steps: [docs/operations/restore.md](docs/operations/restore.md).
-- **External Postgres:** remove `db` from `COMPOSE_PROFILES` and set `DATABASE_URL`.
-- **Deploying the backend separately:** the `photos-api` image needs only `DATABASE_URL`, a read-only `/photos` mount and a writable `/data`. The worker also needs a writable `/backups`. Run `dist/migrate.js` once per release (a k8s Job or init container), then any number of `api` and `worker` replicas. Route `/api/*` to the API (port 3001) and everything else to `web` (port 3000), with `API_INTERNAL_URL` pointing at the API.
+- **External Postgres:** remove `db` from `COMPOSE_PROFILES` and set `DATABASE_ADMIN_URL` (the table owner: migrations, server commands, backups) and `DATABASE_URL` (the app's own role, which row-level security applies to). The migrate step creates that role when `APP_DB_PASSWORD` is set; if you create it yourself, it must be `NOSUPERUSER NOBYPASSRLS`. Set `max_wal_size` to about 4 GB: bulk edits write a lot of WAL at once.
+- **Deploying the backend separately:** the `photos-api` image needs `DATABASE_URL` and `DATABASE_ADMIN_URL` (the API itself only uses `DATABASE_URL`), a read-only `/photos` mount and a writable `/data`. The worker also needs a writable `/backups`. Run `dist/migrate.js` once per release (a k8s Job or init container), then any number of `api` and `worker` replicas. Route `/api/*` to the API (port 3001) and everything else to `web` (port 3000), with `API_INTERNAL_URL` pointing at the API.
 - **Probes:** `GET /api/health` (liveness) and `GET /api/ready` (database reachable) are public. `GET /api/status` and every other route require the owner's session.
 
 ## Owner sign-in

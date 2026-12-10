@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/browser-api';
 import { activeSuggest, compose, splitQuery } from '@/lib/search-chips';
+import { useLibrary } from '@/lib/use-library';
 
 const DEBOUNCE_MS = 150;
 
@@ -15,9 +16,10 @@ const DEBOUNCE_MS = 150;
  */
 export function SearchBox() {
   const router = useRouter();
-  const path = usePathname();
+  const lib = useLibrary();
+  const onSearch = usePathname() === lib.href('/search');
   const params = useSearchParams();
-  const urlQ = path === '/search' ? (params.get('q') ?? '') : '';
+  const urlQ = onSearch ? (params.get('q') ?? '') : '';
   const [chips, setChips] = useState<string[]>(() => splitQuery(urlQ + ' ').chips);
   const [text, setText] = useState(() => splitQuery(urlQ + ' ').text.trimEnd());
   const [active, setActive] = useState(0);
@@ -38,10 +40,10 @@ export function SearchBox() {
   const go = (q: string, immediate = false) => {
     clearTimeout(timer.current);
     const run = () => {
-      if (q === lastSent.current && path === '/search') return;
+      if (q === lastSent.current && onSearch) return;
       lastSent.current = q;
-      const url = `/search?q=${encodeURIComponent(q)}`;
-      if (path === '/search') router.replace(url, { scroll: false });
+      const url = lib.href(`/search?q=${encodeURIComponent(q)}`);
+      if (onSearch) router.replace(url, { scroll: false });
       else router.push(url);
     };
     if (immediate) run();
@@ -54,7 +56,7 @@ export function SearchBox() {
     setChips(c);
     setText(s.text);
     const q = compose(c, s.text);
-    if (q || path === '/search') go(q, immediate);
+    if (q || onSearch) go(q, immediate);
   };
 
   const sug = activeSuggest(text);

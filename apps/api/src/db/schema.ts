@@ -6,6 +6,7 @@ import {
   check,
   date,
   doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -15,6 +16,7 @@ import {
   smallint,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -28,6 +30,50 @@ export const appMeta = pgTable('app_meta', {
   value: jsonb().notNull(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * A library: the unit of ownership and isolation (ADR-0010). Every tenant table carries
+ * `library_id`, and row-level security limits each connection to the library in its
+ * `app.library_id` setting (src/db/scope.ts, migration rls).
+ */
+export const libraryStatus = pgEnum('library_status', ['pending', 'approved']);
+
+export const libraries = pgTable('libraries', {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull(),
+  status: libraryStatus().notNull().default('pending'),
+  createdByAccountId: uuid(),
+  /** Null means unlimited (ADR-0010, D10.4). */
+  quotaBytes: bigint({ mode: 'number' }),
+  usedBytes: bigint({ mode: 'number' }).notNull().default(0),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  approvedAt: timestamp({ withTimezone: true }),
+});
+
+/**
+ * The owning library of a tenant row. Defaults to the connection's `app.library_id`, so code
+ * running in a library scope never has to pass it; with no scope set the insert fails.
+ */
+const libraryId = () =>
+  uuid()
+    .notNull()
+    .default(sql`(current_setting('app.library_id'))::uuid`)
+    .references((): AnyPgColumn => libraries.id, { onDelete: 'cascade' });
+
+/**
+ * The library of a row that belongs to a parent row in the same library. Its references are
+ * composite (library_id, parent id) → parent (library_id, id): one check per reference, the
+ * database refuses a row pointing into another library, and deleting the library reaches it
+ * through the parent's cascade.
+ */
+const childLibraryId = () =>
+  uuid()
+    .notNull()
+    .default(sql`(current_setting('app.library_id'))::uuid`);
+
+/** `(library_id, id)` on a parent, the target of its children's composite references. */
+const libraryKey = (table: string, t: { libraryId: AnyPgColumn; id: AnyPgColumn }) =>
+  unique(`${table}_library_id_id_key`).on(t.libraryId, t.id);
 
 /**
  * The single owner (ADR-0001, D1.1; ADR-0009). At most one row, enforced by the id check.
@@ -62,6 +108,8 @@ export const sessions = pgTable(
     userAgent: text(),
     /** Viewer sessions belong to an invite; deleting the invite ends them at once (D9.3). */
     inviteId: uuid().references((): AnyPgColumn => invites.id, { onDelete: 'cascade' }),
+    /** The invite's library, so a viewer request can be scoped before the invite is read. */
+    libraryId: uuid().references((): AnyPgColumn => libraries.id, { onDelete: 'cascade' }),
   },
   (t) => [index().on(t.kind), index().on(t.expiresAt), index().on(t.inviteId)],
 );
@@ -70,26 +118,41 @@ export const sessions = pgTable(
  * Share invites (ADR-0009 D9.3–D9.5): one per person, granting one or more albums. Only a
  * SHA-256 of the normalized code is stored.
  */
-export const invites = pgTable('invites', {
-  id: uuid().primaryKey().defaultRandom(),
-  label: text().notNull(),
-  codeHash: text().notNull().unique(),
-  expiresAt: timestamp({ withTimezone: true }),
-  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-  lastUsedAt: timestamp({ withTimezone: true }),
-});
+export const invites = pgTable(
+  'invites',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    libraryId: libraryId(),
+    label: text().notNull(),
+    codeHash: text().notNull().unique(),
+    expiresAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [libraryKey('invites', t)],
+);
 
 export const inviteAlbums = pgTable(
   'invite_albums',
   {
-    inviteId: uuid()
-      .notNull()
-      .references(() => invites.id, { onDelete: 'cascade' }),
-    albumId: uuid()
-      .notNull()
-      .references((): AnyPgColumn => albums.id, { onDelete: 'cascade' }),
+    libraryId: childLibraryId(),
+    inviteId: uuid().notNull(),
+    albumId: uuid().notNull(),
   },
-  (t) => [primaryKey({ columns: [t.inviteId, t.albumId] }), index().on(t.albumId)],
+  (t) => [
+    foreignKey({
+      name: 'invite_albums_invite_id_fk',
+      columns: [t.libraryId, t.inviteId],
+      foreignColumns: [invites.libraryId, invites.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'invite_albums_album_id_fk',
+      columns: [t.libraryId, t.albumId],
+      foreignColumns: [albums.libraryId, albums.id],
+    }).onDelete('cascade'),
+    primaryKey({ columns: [t.inviteId, t.albumId] }),
+    index().on(t.albumId),
+  ],
 );
 
 /** One row per backup attempt (ADR-0007, D7.1). */
@@ -136,6 +199,7 @@ export const items = pgTable(
   'items',
   {
     id: uuid().primaryKey().defaultRandom(),
+    libraryId: libraryId(),
     primaryFileId: uuid(),
     inbox: boolean().notNull().default(true),
     reviewedAt: timestamp({ withTimezone: true }),
@@ -182,24 +246,30 @@ export const items = pgTable(
   (t) => [
     // Timeline order (D5.3): by local capture day, then by moment within the day. Undated last.
     index('items_timeline_idx')
-      .on(t.effLocalDate.desc().nullsLast(), t.effSortAt.desc().nullsLast(), t.id.desc())
+      .on(
+        t.libraryId,
+        t.effLocalDate.desc().nullsLast(),
+        t.effSortAt.desc().nullsLast(),
+        t.id.desc(),
+      )
       .where(sql`${t.trashedAt} is null`),
     index('items_inbox_idx')
-      .on(t.id)
+      .on(t.libraryId, t.id)
       .where(sql`${t.inbox} and ${t.trashedAt} is null`),
-    index().on(t.missing),
+    index().on(t.libraryId, t.missing),
     // The navigation badges (D4.1, D4.5, D4.6) are counted on every page: one small partial
     // index per count, so none of them scans the whole library.
     index('items_inbox_count_idx')
-      .on(t.id)
+      .on(t.libraryId)
       .where(sql`${t.inbox} and ${t.trashedAt} is null and not ${t.rejected}`),
     index('items_trash_count_idx')
-      .on(t.trashedAt)
+      .on(t.libraryId, t.trashedAt)
       .where(sql`${t.trashedAt} is not null`),
     index('items_rejected_count_idx')
-      .on(t.id)
+      .on(t.libraryId)
       .where(sql`${t.rejected} and ${t.trashedAt} is null`),
-    index('items_search_trgm_idx').using('gin', sql`${t.searchText} gin_trgm_ops`),
+    libraryKey('items', t),
+    index('items_search_trgm_idx').using('gin', t.libraryId, sql`${t.searchText} gin_trgm_ops`),
   ],
 );
 
@@ -207,26 +277,30 @@ export const fileRole = pgEnum('file_role', ['primary', 'duplicate']);
 export const imageFormat = pgEnum('image_format', ['jpeg', 'heic', 'png']);
 
 /** The photos folder's directory tree as of the last scan (D5.2). Root is path ''. */
-export const folders = pgTable('folders', {
-  id: uuid().primaryKey().defaultRandom(),
-  path: text().notNull().unique(),
-  parentId: uuid().references((): AnyPgColumn => folders.id, { onDelete: 'cascade' }),
-  name: text().notNull(),
-  depth: integer().notNull(),
-  lastSeenScanId: uuid(),
-});
+export const folders = pgTable(
+  'folders',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    libraryId: libraryId(),
+    path: text().notNull(),
+    parentId: uuid().references((): AnyPgColumn => folders.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    depth: integer().notNull(),
+    lastSeenScanId: uuid(),
+  },
+  (t) => [uniqueIndex('folders_path_key').on(t.libraryId, t.path)],
+);
 
 /** One row per path under the photos folder (D2.4: identity is the path). */
 export const files = pgTable(
   'files',
   {
     id: uuid().primaryKey().defaultRandom(),
-    itemId: uuid()
-      .notNull()
-      .references(() => items.id, { onDelete: 'cascade' }),
+    libraryId: childLibraryId(),
+    itemId: uuid().notNull(),
     role: fileRole().notNull(),
     /** Relative to the photos folder, '/'-separated. */
-    path: text().notNull().unique(),
+    path: text().notNull(),
     folderId: uuid().references(() => folders.id, { onDelete: 'set null' }),
     size: bigint({ mode: 'number' }).notNull(),
     mtimeMs: bigint({ mode: 'number' }).notNull(),
@@ -237,29 +311,49 @@ export const files = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index().on(t.contentHash), index().on(t.itemId), index().on(t.folderId)],
+  (t) => [
+    libraryKey('files', t),
+    foreignKey({
+      name: 'files_item_id_fk',
+      columns: [t.libraryId, t.itemId],
+      foreignColumns: [items.libraryId, items.id],
+    }).onDelete('cascade'),
+    uniqueIndex('files_path_key').on(t.libraryId, t.path),
+    index().on(t.libraryId, t.contentHash),
+    index().on(t.itemId),
+    index().on(t.folderId),
+  ],
 );
 
 /** What the file says (D3.1). Refreshed when the file changes; never edited by the owner. */
-export const extractedMetadata = pgTable('extracted_metadata', {
-  fileId: uuid()
-    .primaryKey()
-    .references(() => files.id, { onDelete: 'cascade' }),
-  /** Camera-local capture time, no zone: 'YYYY-MM-DD HH:MM:SS.sss'. */
-  takenLocal: timestamp({ mode: 'string', precision: 3 }),
-  /** UTC offset recorded by the camera (OffsetTimeOriginal), if any. */
-  takenOffsetMinutes: integer(),
-  lat: doublePrecision(),
-  lon: doublePrecision(),
-  make: text(),
-  model: text(),
-  lens: text(),
-  width: integer(),
-  height: integer(),
-  orientation: integer(),
-  raw: jsonb(),
-  extractedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-});
+export const extractedMetadata = pgTable(
+  'extracted_metadata',
+  {
+    libraryId: childLibraryId(),
+    fileId: uuid().primaryKey(),
+    /** Camera-local capture time, no zone: 'YYYY-MM-DD HH:MM:SS.sss'. */
+    takenLocal: timestamp({ mode: 'string', precision: 3 }),
+    /** UTC offset recorded by the camera (OffsetTimeOriginal), if any. */
+    takenOffsetMinutes: integer(),
+    lat: doublePrecision(),
+    lon: doublePrecision(),
+    make: text(),
+    model: text(),
+    lens: text(),
+    width: integer(),
+    height: integer(),
+    orientation: integer(),
+    raw: jsonb(),
+    extractedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'extracted_metadata_file_id_fk',
+      columns: [t.libraryId, t.fileId],
+      foreignColumns: [files.libraryId, files.id],
+    }).onDelete('cascade'),
+  ],
+);
 
 export const scanStatus = pgEnum('scan_status', [
   'queued',
@@ -276,6 +370,7 @@ export const scanRuns = pgTable(
   'scan_runs',
   {
     id: uuid().primaryKey().defaultRandom(),
+    libraryId: libraryId(),
     status: scanStatus().notNull().default('queued'),
     phase: scanPhase().notNull().default('check'),
     pauseRequested: boolean().notNull().default(false),
@@ -287,7 +382,7 @@ export const scanRuns = pgTable(
     counters: jsonb().notNull().default({}),
     error: text(),
   },
-  (t) => [index().on(t.createdAt)],
+  (t) => [libraryKey('scan_runs', t), index().on(t.libraryId, t.createdAt)],
 );
 
 export const scanEntryState = pgEnum('scan_entry_state', [
@@ -300,9 +395,8 @@ export const scanEntryState = pgEnum('scan_entry_state', [
 export const scanEntries = pgTable(
   'scan_entries',
   {
-    runId: uuid()
-      .notNull()
-      .references(() => scanRuns.id, { onDelete: 'cascade' }),
+    libraryId: childLibraryId(),
+    runId: uuid().notNull(),
     path: text().notNull(),
     size: bigint({ mode: 'number' }).notNull(),
     mtimeMs: bigint({ mode: 'number' }).notNull(),
@@ -313,7 +407,15 @@ export const scanEntries = pgTable(
     error: text(),
     reconciled: boolean().notNull().default(false),
   },
-  (t) => [primaryKey({ columns: [t.runId, t.path] }), index().on(t.runId, t.state)],
+  (t) => [
+    foreignKey({
+      name: 'scan_entries_run_id_fk',
+      columns: [t.libraryId, t.runId],
+      foreignColumns: [scanRuns.libraryId, scanRuns.id],
+    }).onDelete('cascade'),
+    primaryKey({ columns: [t.runId, t.path] }),
+    index().on(t.runId, t.state),
+  ],
 );
 
 export const fileEventKind = pgEnum('file_event_kind', [
@@ -330,16 +432,22 @@ export const fileEvents = pgTable(
   'file_events',
   {
     id: uuid().primaryKey().defaultRandom(),
-    itemId: uuid()
-      .notNull()
-      .references(() => items.id, { onDelete: 'cascade' }),
+    libraryId: childLibraryId(),
+    itemId: uuid().notNull(),
     fileId: uuid().references(() => files.id, { onDelete: 'set null' }),
     kind: fileEventKind().notNull(),
     scanId: uuid(),
     at: timestamp({ withTimezone: true }).notNull().defaultNow(),
     details: jsonb().notNull().default({}),
   },
-  (t) => [index().on(t.itemId, t.at)],
+  (t) => [
+    foreignKey({
+      name: 'file_events_item_id_fk',
+      columns: [t.libraryId, t.itemId],
+      foreignColumns: [items.libraryId, items.id],
+    }).onDelete('cascade'),
+    index().on(t.itemId, t.at),
+  ],
 );
 
 export const derivativeKind = pgEnum('derivative_kind', ['thumb', 'preview', 'full']);
@@ -349,6 +457,7 @@ export const derivativeStatus = pgEnum('derivative_status', ['pending', 'ready',
 export const derivatives = pgTable(
   'derivatives',
   {
+    libraryId: libraryId(),
     contentHash: text().notNull(),
     kind: derivativeKind().notNull(),
     status: derivativeStatus().notNull().default('pending'),
@@ -358,38 +467,57 @@ export const derivatives = pgTable(
     error: text(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.contentHash, t.kind] }), index().on(t.status)],
+  (t) => [primaryKey({ columns: [t.libraryId, t.contentHash, t.kind] }), index().on(t.status)],
 );
 
 /** Library settings (plan R3, R4): key/value, edited in Settings. */
-export const settings = pgTable('settings', {
-  key: text().primaryKey(),
-  value: jsonb().notNull(),
-  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-});
+export const settings = pgTable(
+  'settings',
+  {
+    libraryId: libraryId(),
+    key: text().notNull(),
+    value: jsonb().notNull(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.libraryId, t.key] })],
+);
 
 /** Flat tags (D3.2). Unique ignoring case; the first spelling entered is kept. */
 export const tags = pgTable(
   'tags',
   {
     id: uuid().primaryKey().defaultRandom(),
+    libraryId: libraryId(),
     name: text().notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('tags_name_key').on(sql`lower(${t.name})`)],
+  (t) => [
+    libraryKey('tags', t),
+    uniqueIndex('tags_name_key').on(t.libraryId, sql`lower(${t.name})`),
+  ],
 );
 
 export const itemTags = pgTable(
   'item_tags',
   {
-    itemId: uuid()
-      .notNull()
-      .references(() => items.id, { onDelete: 'cascade' }),
-    tagId: uuid()
-      .notNull()
-      .references(() => tags.id, { onDelete: 'cascade' }),
+    libraryId: childLibraryId(),
+    itemId: uuid().notNull(),
+    tagId: uuid().notNull(),
   },
-  (t) => [primaryKey({ columns: [t.itemId, t.tagId] }), index().on(t.tagId)],
+  (t) => [
+    foreignKey({
+      name: 'item_tags_item_id_fk',
+      columns: [t.libraryId, t.itemId],
+      foreignColumns: [items.libraryId, items.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'item_tags_tag_id_fk',
+      columns: [t.libraryId, t.tagId],
+      foreignColumns: [tags.libraryId, tags.id],
+    }).onDelete('cascade'),
+    primaryKey({ columns: [t.itemId, t.tagId] }),
+    index().on(t.tagId),
+  ],
 );
 
 /** People (D3.2): a separate field from tags, same rules. */
@@ -397,23 +525,37 @@ export const people = pgTable(
   'people',
   {
     id: uuid().primaryKey().defaultRandom(),
+    libraryId: libraryId(),
     name: text().notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('people_name_key').on(sql`lower(${t.name})`)],
+  (t) => [
+    libraryKey('people', t),
+    uniqueIndex('people_name_key').on(t.libraryId, sql`lower(${t.name})`),
+  ],
 );
 
 export const itemPeople = pgTable(
   'item_people',
   {
-    itemId: uuid()
-      .notNull()
-      .references(() => items.id, { onDelete: 'cascade' }),
-    personId: uuid()
-      .notNull()
-      .references(() => people.id, { onDelete: 'cascade' }),
+    libraryId: childLibraryId(),
+    itemId: uuid().notNull(),
+    personId: uuid().notNull(),
   },
-  (t) => [primaryKey({ columns: [t.itemId, t.personId] }), index().on(t.personId)],
+  (t) => [
+    foreignKey({
+      name: 'item_people_item_id_fk',
+      columns: [t.libraryId, t.itemId],
+      foreignColumns: [items.libraryId, items.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'item_people_person_id_fk',
+      columns: [t.libraryId, t.personId],
+      foreignColumns: [people.libraryId, people.id],
+    }).onDelete('cascade'),
+    primaryKey({ columns: [t.itemId, t.personId] }),
+    index().on(t.personId),
+  ],
 );
 
 /** One row per curated change, bulk or single (D3.4). */
@@ -421,6 +563,7 @@ export const editOperations = pgTable(
   'edit_operations',
   {
     id: uuid().primaryKey().defaultRandom(),
+    libraryId: libraryId(),
     /** Strict order of operations, for undo conflict checks (timestamps can tie). */
     seq: bigint({ mode: 'number' }).notNull().generatedAlwaysAsIdentity(),
     kind: text().notNull(),
@@ -429,7 +572,12 @@ export const editOperations = pgTable(
     undoOf: uuid().references((): AnyPgColumn => editOperations.id, { onDelete: 'set null' }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex().on(t.seq), index().on(t.createdAt), index().on(t.undoOf)],
+  (t) => [
+    libraryKey('edit_operations', t),
+    uniqueIndex().on(t.seq),
+    index().on(t.libraryId, t.createdAt),
+    index().on(t.undoOf),
+  ],
 );
 
 /** Old and new value per item and field. Deleted with the item when it's forgotten. */
@@ -437,29 +585,44 @@ export const editChanges = pgTable(
   'edit_changes',
   {
     id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
-    operationId: uuid()
-      .notNull()
-      .references(() => editOperations.id, { onDelete: 'cascade' }),
-    itemId: uuid()
-      .notNull()
-      .references(() => items.id, { onDelete: 'cascade' }),
+    libraryId: childLibraryId(),
+    operationId: uuid().notNull(),
+    itemId: uuid().notNull(),
     field: text().notNull(),
     old: jsonb(),
     new: jsonb(),
   },
-  (t) => [index().on(t.operationId), index().on(t.itemId, t.field)],
+  (t) => [
+    foreignKey({
+      name: 'edit_changes_operation_id_fk',
+      columns: [t.libraryId, t.operationId],
+      foreignColumns: [editOperations.libraryId, editOperations.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'edit_changes_item_id_fk',
+      columns: [t.libraryId, t.itemId],
+      foreignColumns: [items.libraryId, items.id],
+    }).onDelete('cascade'),
+    index().on(t.operationId),
+    index().on(t.itemId, t.field),
+  ],
 );
 
 /** Albums (D5.1): flat, made and ordered only by the owner. Scans never touch them. */
-export const albums = pgTable('albums', {
-  id: uuid().primaryKey().defaultRandom(),
-  title: text().notNull(),
-  description: text(),
-  /** Owner-chosen cover; when unset (or not visible), the first member is used. */
-  coverItemId: uuid().references(() => items.id, { onDelete: 'set null' }),
-  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-});
+export const albums = pgTable(
+  'albums',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    libraryId: libraryId(),
+    title: text().notNull(),
+    description: text(),
+    /** Owner-chosen cover; when unset (or not visible), the first member is used. */
+    coverItemId: uuid().references(() => items.id, { onDelete: 'set null' }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [libraryKey('albums', t)],
+);
 
 /**
  * Album members. `position` is a fractional index (compare with collate "C"), so moving one
@@ -468,16 +631,23 @@ export const albums = pgTable('albums', {
 export const albumItems = pgTable(
   'album_items',
   {
-    albumId: uuid()
-      .notNull()
-      .references(() => albums.id, { onDelete: 'cascade' }),
-    itemId: uuid()
-      .notNull()
-      .references(() => items.id, { onDelete: 'cascade' }),
+    libraryId: childLibraryId(),
+    albumId: uuid().notNull(),
+    itemId: uuid().notNull(),
     position: text().notNull(),
     addedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    foreignKey({
+      name: 'album_items_album_id_fk',
+      columns: [t.libraryId, t.albumId],
+      foreignColumns: [albums.libraryId, albums.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'album_items_item_id_fk',
+      columns: [t.libraryId, t.itemId],
+      foreignColumns: [items.libraryId, items.id],
+    }).onDelete('cascade'),
     primaryKey({ columns: [t.albumId, t.itemId] }),
     index('album_items_order_idx').on(t.albumId, sql`${t.position} collate "C"`),
     index().on(t.itemId),

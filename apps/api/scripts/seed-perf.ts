@@ -6,6 +6,10 @@
  *
  *   pnpm seed:perf [--count 100000]    add the seed (replacing a previous one)
  *   pnpm seed:perf --reset             remove it
+ *   --library <id>                     seed this library (default: the one with most items)
+ *
+ * Runs as the app's database role on one connection scoped to the library, so row-level
+ * security keeps every read and write inside it (ADR-0010, D10.5).
  *
  * Seeded files live under the virtual folder "perf-seed/"; they aren't on disk, so don't run a
  * scan while the seed is loaded (it would mark them missing). The duplicates report will show
@@ -14,11 +18,12 @@
 import { generateNKeysBetween } from 'fractional-indexing';
 import { sql } from 'drizzle-orm';
 import { createDb, type Db } from '../src/db/client.ts';
+import { pickLibrary } from './library-arg.ts';
 import { refreshEffective } from '../src/library/effective.ts';
 import { refreshSearchText } from '../src/library/search-index.ts';
 
 const ROOT = 'perf-seed';
-const META_KEY = 'perf_seed';
+const META_KEY_PREFIX = 'perf_seed';
 
 const TAGS = [
   'beach',
@@ -93,7 +98,12 @@ const args = process.argv.slice(2);
 const count = Number(args[args.indexOf('--count') + 1]) || 100_000;
 const reset = args.includes('--reset');
 
+// One connection: the seed uses temp tables, and the library scope is a session setting.
 const { db, pool } = createDb(process.env.DATABASE_URL!);
+pool.options.max = 1;
+const library = await pickLibrary(db, args);
+await db.execute(sql`select set_config('app.library_id', ${library.id}, false)`);
+const META_KEY = `${META_KEY_PREFIX}:${library.id}`;
 const t0 = Date.now();
 const log = (msg: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`);
 
@@ -140,7 +150,9 @@ async function seed(db: Db) {
   const root = (await db.execute<{ id: string }>(sql`select id from folders where path = ''`))
     .rows[0];
   if (!root) throw new Error('No root folder: run a scan first.');
-  log(`seeding ${count.toLocaleString()} items from ${samples.length} real files`);
+  log(
+    `seeding ${count.toLocaleString()} items into "${library.name}" from ${samples.length} real files`,
+  );
 
   await db.execute(
     sql`create temp table seed_samples (i int, hash text, width int, height int, format text)`,
@@ -292,9 +304,16 @@ async function seed(db: Db) {
   for (let i = 0; i < ids.length; i += 10_000)
     await refreshSearchText(db, ids.slice(i, i + 10_000));
   log('built search text');
-  await db.execute(
-    sql`analyze items; analyze files; analyze item_tags; analyze item_people; analyze album_items`,
-  );
+  // Only the table owner can analyze: skipped quietly when that connection isn't configured.
+  if (process.env.DATABASE_ADMIN_URL) {
+    const admin = createDb(process.env.DATABASE_ADMIN_URL);
+    await admin.db.execute(
+      // Every table the seed writes: stale statistics on any of them (folders went from 3 rows to
+      // 300) can make the first edits after seeding pick a nested loop and run 3x slower.
+      sql`analyze items, files, folders, extracted_metadata, tags, people, item_tags, item_people, albums, album_items`,
+    );
+    await admin.pool.end();
+  }
   log('done');
 }
 

@@ -1,17 +1,17 @@
 # Timeline, media and the browser UI against the container stack (chunk 5). Sourced by smoke.sh.
 step "Timeline index counts every photo, undated last (D5.3)"
-api "$BASE/api/timeline/index" | json "d['total'], d['undated']" | grep -qx "$((4 + SMOKE_BULK)) 1" \
-  || fail "timeline index: $(api "$BASE/api/timeline/index" | head -c 300)"
+api "$BASE$L/timeline/index" | json "d['total'], d['undated']" | grep -qx "$((4 + SMOKE_BULK)) 1" \
+  || fail "timeline index: $(api "$BASE$L/timeline/index" | head -c 300)"
 
 step "Thumbnails are served by content hash and cached forever"
-hash=$(api "$BASE/api/timeline/days?from=2024-04-03&to=2024-04-02" | json "d['items'][0]['hash']")
-headers=$(api -o /dev/null -D - "$BASE/api/media/h/$hash/thumb")
+hash=$(api "$BASE$L/timeline/days?from=2024-04-03&to=2024-04-02" | json "d['items'][0]['hash']")
+headers=$(api -o /dev/null -D - "$BASE$L/media/h/$hash/thumb")
 grep -qi '^content-type: image/webp' <<<"$headers" || fail "thumb content type: $headers"
 grep -qi 'immutable' <<<"$headers" || fail "thumb not immutable: $headers"
 
 step "HEIC originals are shown as a full-size JPEG (D2.2)"
-heic=$(api "$BASE/api/timeline/days?from=2023-08-15&to=2023-08-15" | json "d['items'][0]['id']")
-ct=$(api -o "$WORK/original" -w '%{content_type} %{http_code}' "$BASE/api/media/items/$heic/original")
+heic=$(api "$BASE$L/timeline/days?from=2023-08-15&to=2023-08-15" | json "d['items'][0]['id']")
+ct=$(api -o "$WORK/original" -w '%{content_type} %{http_code}' "$BASE$L/media/items/$heic/original")
 [[ $ct == "image/jpeg 200" ]] || fail "HEIC original: $ct"
 
 step "Browser: timeline, viewer, curation, triage, bulk edits, Trash, albums, folders, search, missing, duplicates (Playwright)"

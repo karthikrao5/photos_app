@@ -4,7 +4,7 @@ import { open, readdir, rename, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
-import type { Config } from '../config.ts';
+import { adminDatabaseUrl, type Config } from '../config.ts';
 import type { Db } from '../db/client.ts';
 import { backupRuns } from '../db/schema.ts';
 import { backupFileName, parseBackupFile } from './files.ts';
@@ -13,7 +13,7 @@ import { selectForDeletion } from './retention.ts';
 
 type BackupConfig = Pick<
   Config,
-  'DATABASE_URL' | 'BACKUP_DIR' | 'BACKUP_RETENTION_DAYS' | 'PG_BIN_DIR'
+  'DATABASE_ADMIN_URL' | 'BACKUP_DIR' | 'BACKUP_RETENTION_DAYS' | 'PG_BIN_DIR'
 >;
 export type BackupTrigger = 'scheduled' | 'manual' | 'initial';
 
@@ -52,7 +52,7 @@ export async function runBackup(db: Db, config: BackupConfig, trigger: BackupTri
     });
     const out = createWriteStream(partialPath, { flags: 'wx' });
     await Promise.all([
-      pgDump(config.DATABASE_URL, config.PG_BIN_DIR, tap),
+      pgDump(adminDatabaseUrl(config), config.PG_BIN_DIR, tap),
       new Promise<void>((resolve, reject) => {
         tap.pipe(out);
         out.on('finish', resolve);
@@ -156,12 +156,12 @@ export async function isLibraryEmpty(db: Db): Promise<boolean> {
 
 /** Restores a backup file over the database (D7.1). Run migrations afterwards. */
 export async function restoreBackup(
-  config: Pick<Config, 'DATABASE_URL' | 'PG_BIN_DIR'>,
+  config: Pick<Config, 'DATABASE_ADMIN_URL' | 'PG_BIN_DIR'>,
   file: string,
 ) {
   const info = await stat(file);
   if (!info.isFile() || info.size === 0) throw new Error(`Not a backup file: ${file}`);
-  await pgRestore(config.DATABASE_URL, config.PG_BIN_DIR, createReadStream(file));
+  await pgRestore(adminDatabaseUrl(config), config.PG_BIN_DIR, createReadStream(file));
 }
 
 /**

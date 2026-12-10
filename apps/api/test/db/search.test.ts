@@ -30,7 +30,7 @@ afterEach(() => lib.teardown());
 
 const search = async (q: string, showRejected = false) =>
   (
-    await createBrowseApi(db, lib.source(), lib.dataDir).list(
+    await createBrowseApi(db, lib.source(), () => lib.dataDir).list(
       { view: 'search', q, showRejected },
       0,
       1000,

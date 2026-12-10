@@ -2,6 +2,7 @@ import type { PgBoss } from 'pg-boss';
 import type { Db } from '../db/client.ts';
 import { Queues } from '../jobs/queues.ts';
 import type { LibraryApi } from '../routes/library.ts';
+import { libraryJob, librarySingleton } from '../jobs/library-jobs.ts';
 import { pendingDerivativeHashes, resetDerivatives } from './derive.ts';
 import { createScanControl, currentScan, libraryStats } from './scans.ts';
 
@@ -10,7 +11,10 @@ export async function enqueueDerivatives(db: Db, boss: Pick<PgBoss, 'insert'>): 
   for (let i = 0; i < hashes.length; i += 1000) {
     await boss.insert(
       Queues.derive,
-      hashes.slice(i, i + 1000).map((hash) => ({ data: { hash }, singletonKey: hash })),
+      hashes.slice(i, i + 1000).map((hash) => ({
+        data: libraryJob({ hash }),
+        singletonKey: librarySingleton(hash),
+      })),
     );
   }
   return hashes.length;
@@ -19,10 +23,12 @@ export async function enqueueDerivatives(db: Db, boss: Pick<PgBoss, 'insert'>): 
 export function createLibraryApi(
   db: Db,
   boss: Pick<PgBoss, 'send' | 'insert'>,
-  dataDir: string,
+  /** The current library's folder for generated files. */
+  dataDirFor: () => string,
 ): LibraryApi {
   const control = createScanControl(db, async (runId) => {
-    await boss.send(Queues.scan, { runId });
+    // One scan at a time per library: the scan queue is exclusive per singleton key.
+    await boss.send(Queues.scan, libraryJob({ runId }), { singletonKey: librarySingleton() });
   });
   return {
     startScan: () => control.start(),
@@ -32,7 +38,7 @@ export function createLibraryApi(
     currentScan: () => currentScan(db),
     stats: () => libraryStats(db),
     async rebuildThumbnails() {
-      await resetDerivatives(db, dataDir);
+      await resetDerivatives(db, dataDirFor());
       await enqueueDerivatives(db, boss);
     },
   };

@@ -11,9 +11,11 @@ import { useToast } from '@/components/toasts';
 import { api } from '@/lib/browser-api';
 import { AlbumOrder } from './album-order';
 import { FlatGrid } from './flat-grid';
+import { useLibrary } from '@/lib/use-library';
 
 /** One album (D5.1): title, description, members in custom order; reorder mode uses drag and drop. */
 export function AlbumView({ id }: { id: string }) {
+  const lib = useLibrary();
   const qc = useQueryClient();
   const router = useRouter();
   const toast = useToast();
@@ -30,7 +32,7 @@ export function AlbumView({ id }: { id: string }) {
   if (!a)
     return (
       <div className="page-message">
-        No such album. <Link href="/albums">All albums</Link>
+        No such album. <Link href={lib.href('/albums')}>All albums</Link>
       </div>
     );
 
@@ -64,7 +66,7 @@ export function AlbumView({ id }: { id: string }) {
   const actions = ({ total }: { total: number }) => (
     <>
       {total > 0 && !reorder && (
-        <Link href={`/triage?set=album:${id}`} className="button secondary">
+        <Link href={lib.href(`/triage?set=album:${id}`)} className="button secondary">
           Triage
         </Link>
       )}
@@ -94,7 +96,7 @@ export function AlbumView({ id }: { id: string }) {
               if (error) return toast({ message: errorMessage(error), tone: 'error' });
               void qc.invalidateQueries({ queryKey: ['albums'] });
               toast({ message: `Deleted album “${a.title}”` });
-              router.push('/albums');
+              router.push(lib.href('/albums'));
             }}
           >
             Delete

@@ -192,7 +192,10 @@ async function discover(deps: ScanDeps, runId: string, checkpoint: () => Promise
     const [folder] = await db
       .insert(folders)
       .values({ path: rel, parentId, name: rel ? nameOf(rel) : '', depth, lastSeenScanId: runId })
-      .onConflictDoUpdate({ target: folders.path, set: { parentId, depth, lastSeenScanId: runId } })
+      .onConflictDoUpdate({
+        target: [folders.libraryId, folders.path],
+        set: { parentId, depth, lastSeenScanId: runId },
+      })
       .returning({ id: folders.id });
     const subdirs: string[] = [];
     for await (const entry of source.list(rel)) {

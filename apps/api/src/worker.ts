@@ -7,11 +7,13 @@ import {
   type BackupTrigger,
 } from './backups/service.ts';
 import { createSessionStore } from './auth/sessions.ts';
-import { loadConfig } from './config.ts';
+import { adminDatabaseUrl, loadConfig } from './config.ts';
 import { createDb } from './db/client.ts';
 import { META_WORKER_HEARTBEAT, setMeta } from './db/meta.ts';
 import { scanRuns } from './db/schema.ts';
 import { startBoss } from './jobs/client.ts';
+import { inLibraryScope, libraryDataDir } from './jobs/library-jobs.ts';
+import { scopedDb } from './db/scope.ts';
 import { Queues } from './jobs/queues.ts';
 import { enqueueDerivatives } from './library/api.ts';
 import { generateDerivatives } from './library/derive.ts';
@@ -22,8 +24,12 @@ import { createSource } from './library/source.ts';
 
 // Background worker: runs from the same image as the API with a different command, so it can
 // be scaled or deployed separately.
+// Library work runs as the app role in each job's library scope (src/jobs/library-jobs.ts);
+// backups and resuming scans across libraries use the owner connection.
 const config = loadConfig();
 const { db, pool } = createDb(config.DATABASE_URL);
+const admin = createDb(adminDatabaseUrl(config));
+const lib = scopedDb();
 const boss = await startBoss(config.DATABASE_URL, 'worker');
 
 // Heartbeat, shown on the status page.
@@ -42,9 +48,9 @@ await boss.work(Queues.purgeSessions, async () => {
 await boss.schedule(Queues.purgeSessions, '17 3 * * *');
 
 // Database backups (ADR-0007, D7.1).
-await failInterruptedRuns(db);
+await failInterruptedRuns(admin.db);
 await boss.work<{ trigger?: BackupTrigger }>(Queues.backup, async ([job]) => {
-  const { run, pruned } = await runBackup(db, config, job?.data.trigger ?? 'scheduled');
+  const { run, pruned } = await runBackup(admin.db, config, job?.data.trigger ?? 'scheduled');
   if (run.status === 'succeeded') {
     console.log(`backup ${run.fileName} written (${run.sizeBytes} bytes); pruned ${pruned.length}`);
   } else {
@@ -58,46 +64,55 @@ await boss.schedule(
   { tz: config.TZ },
 );
 // A fresh install gets its first backup right away instead of waiting for the schedule.
-if (!(await hasAnySuccessfulBackup(db))) await boss.send(Queues.backup, { trigger: 'initial' });
+if (!(await hasAnySuccessfulBackup(admin.db)))
+  await boss.send(Queues.backup, { trigger: 'initial' });
 
 // Scanning the photos folder (ADR-0002) and generating thumbnails.
 const source = createSource(config.PHOTOS_SOURCE_DIR);
 const metadata = createMetadataReader(Math.min(config.WORKER_CONCURRENCY, 4));
 const scanDeps = {
-  db,
+  db: lib,
   source,
   metadata,
   defaultZone: config.TZ,
   concurrency: config.WORKER_CONCURRENCY,
   log: (m: string) => console.log(m),
   onReconciled: async () => {
-    const n = await enqueueDerivatives(db, boss);
+    const n = await enqueueDerivatives(lib, boss);
     if (n) console.log(`queued thumbnails for ${n} images`);
   },
 };
-await boss.work<{ runId: string }>(Queues.scan, async ([job]) => {
-  if (job) {
+await boss.work<{ runId: string; libraryId: string }>(
+  Queues.scan,
+  inLibraryScope(pool, async (job) => {
     // Read the library's default zone at scan time: it can change in Settings (R3).
-    const { defaultTimeZone } = await getSettings(db, config.TZ);
+    const { defaultTimeZone } = await getSettings(lib, config.TZ);
     await runScan({ ...scanDeps, defaultZone: defaultTimeZone }, job.data.runId);
-  }
-});
-await boss.work<{ hash: string }>(
+  }),
+);
+await boss.work<{ hash: string; libraryId: string }>(
   Queues.derive,
   { localConcurrency: config.WORKER_CONCURRENCY },
-  async ([job]) => {
-    if (job) await generateDerivatives(db, source, config.DATA_DIR, job.data.hash);
-  },
+  inLibraryScope(pool, async (job) => {
+    await generateDerivatives(lib, source, libraryDataDir(config.DATA_DIR), job.data.hash);
+  }),
 );
-await boss.work<{ albumId: string }>(Queues.searchReindex, async ([job]) => {
-  if (job) await refreshAlbumSearchText(db, job.data.albumId);
-});
-// Resume scans interrupted by a restart; the exclusive queue ignores duplicates.
-for (const run of await db
-  .select({ id: scanRuns.id })
+await boss.work<{ albumId: string; libraryId: string }>(
+  Queues.searchReindex,
+  inLibraryScope(pool, async (job) => {
+    await refreshAlbumSearchText(lib, job.data.albumId);
+  }),
+);
+// Resume scans interrupted by a restart; one scan per library (exclusive per singleton key).
+for (const run of await admin.db
+  .select({ id: scanRuns.id, libraryId: scanRuns.libraryId })
   .from(scanRuns)
   .where(inArray(scanRuns.status, ['queued', 'running']))) {
-  await boss.send(Queues.scan, { runId: run.id });
+  await boss.send(
+    Queues.scan,
+    { runId: run.id, libraryId: run.libraryId },
+    { singletonKey: run.libraryId },
+  );
 }
 
 console.log('worker started');
@@ -107,6 +122,7 @@ const shutdown = async (signal: string) => {
   await boss.stop({ graceful: true });
   await metadata.close();
   await pool.end();
+  await admin.pool.end();
   process.exit(0);
 };
 process.once('SIGTERM', shutdown);

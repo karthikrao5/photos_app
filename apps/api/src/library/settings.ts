@@ -50,7 +50,10 @@ export async function updateSettings(
     await db
       .insert(settings)
       .values({ key, value })
-      .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
+      .onConflictDoUpdate({
+        target: [settings.libraryId, settings.key],
+        set: { value, updatedAt: new Date() },
+      });
   }
   const after = await getSettings(db, envTz);
   if (after.defaultTimeZone !== before.defaultTimeZone) {

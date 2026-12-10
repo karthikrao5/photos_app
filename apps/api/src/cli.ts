@@ -2,7 +2,7 @@ import path from 'node:path';
 import { createOwnerStore } from './auth/owner.ts';
 import { createSessionStore } from './auth/sessions.ts';
 import { forgetGeneratedImages, isLibraryEmpty, restoreBackup } from './backups/service.ts';
-import { type Config, loadConfig } from './config.ts';
+import { adminDatabaseUrl, type Config, loadConfig } from './config.ts';
 import { createDb, type Db } from './db/client.ts';
 import { runMigrations } from './db/migrations.ts';
 
@@ -58,7 +58,8 @@ if (!command) {
 }
 
 const config = loadConfig();
-const { db, pool } = createDb(config.DATABASE_URL);
+// Server commands run as the table owner: they work across libraries (ADR-0011, D11.2).
+const { db, pool } = createDb(adminDatabaseUrl(config));
 try {
   await command.run({ db, config, args });
 } catch (err) {

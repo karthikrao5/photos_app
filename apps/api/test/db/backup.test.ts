@@ -43,7 +43,7 @@ afterAll(async () => {
 });
 
 const config = () => ({
-  DATABASE_URL,
+  DATABASE_ADMIN_URL: DATABASE_URL,
   BACKUP_DIR: backupDir,
   BACKUP_RETENTION_DAYS: 14,
   PG_BIN_DIR,
@@ -94,7 +94,7 @@ describe('backup and restore (Postgres)', () => {
         migrationsFolder: path.resolve(import.meta.dirname, '../../drizzle'),
       });
       expect(await isLibraryEmpty(restored.db)).toBe(true);
-      await restoreBackup({ DATABASE_URL: target.toString(), PG_BIN_DIR }, file);
+      await restoreBackup({ DATABASE_ADMIN_URL: target.toString(), PG_BIN_DIR }, file);
       await migrate(restored.db, {
         migrationsFolder: path.resolve(import.meta.dirname, '../../drizzle'),
       });

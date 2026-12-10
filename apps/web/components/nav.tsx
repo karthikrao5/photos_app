@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 import { api } from '@/lib/browser-api';
+import { useLibrary } from '@/lib/use-library';
 import { ShowRejectedToggle } from './prefs';
 import { useLibraryVersion } from './toasts';
 
@@ -30,16 +31,20 @@ export function useCounts() {
 export function NavLinks() {
   const counts = useCounts();
   const path = usePathname();
-  const link = (href: string, label: string, n?: number) => (
-    <Link
-      href={href}
-      className={path === href || (href !== '/' && path.startsWith(href + '/')) ? 'active' : ''}
-      data-testid={`nav-${label.toLowerCase()}`}
-    >
-      {label}
-      {n !== undefined && n > 0 && <span className="nav-count">{n.toLocaleString()}</span>}
-    </Link>
-  );
+  const lib = useLibrary();
+  const link = (to: string, label: string, n?: number) => {
+    const href = lib.href(to);
+    return (
+      <Link
+        href={href}
+        className={path === href || (to !== '/' && path.startsWith(href + '/')) ? 'active' : ''}
+        data-testid={`nav-${label.toLowerCase()}`}
+      >
+        {label}
+        {n !== undefined && n > 0 && <span className="nav-count">{n.toLocaleString()}</span>}
+      </Link>
+    );
+  };
   return (
     <>
       {link('/', 'Photos')}

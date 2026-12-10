@@ -3,6 +3,7 @@ import { afterAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { createOwnerStore } from '../../src/auth/owner.ts';
 import { createSessionStore, SESSION_IDLE_TTL_MS } from '../../src/auth/sessions.ts';
 import { createDb } from '../../src/db/client.ts';
+import { TEST_LIBRARY_ID } from './ids.ts';
 
 const { db, pool } = createDb(inject('testDatabaseUrl'));
 afterAll(() => pool.end());
@@ -72,7 +73,10 @@ describe('session store (Postgres)', () => {
       )
     ).rows;
     await expect(store.create('viewer')).rejects.toThrow('need an invite');
-    const v = await store.create('viewer', undefined, inv!.id);
+    const v = await store.create('viewer', undefined, {
+      inviteId: inv!.id,
+      libraryId: TEST_LIBRARY_ID,
+    });
     await store.revoke(a.token);
     expect(await store.resolve(a.token)).toBeNull();
     await store.revokeAllOwner();

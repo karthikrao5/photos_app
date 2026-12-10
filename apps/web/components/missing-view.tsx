@@ -6,7 +6,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useLibraryVersion, useToast } from '@/components/toasts';
-import { api, thumbUrl } from '@/lib/browser-api';
+import { api } from '@/lib/browser-api';
+import { useLibrary } from '@/lib/use-library';
 import { formatDateTime } from '@/lib/format';
 
 const PAGE = 100;
@@ -32,6 +33,7 @@ type Pending = { selection: { ids: string[] } | { all: true }; count: number; cu
  * relink if the file comes back. Forgetting is the only way curated data is deleted (D7.3).
  */
 export function MissingView() {
+  const lib = useLibrary();
   const qc = useQueryClient();
   const toast = useToast();
   const { bump } = useLibraryVersion();
@@ -135,7 +137,7 @@ export function MissingView() {
                 </td>
                 <td>
                   {it.hash ? (
-                    <img className="missing-thumb" src={thumbUrl(it.hash)} alt="" />
+                    <img className="missing-thumb" src={lib.thumb(it.hash)} alt="" />
                   ) : null}
                 </td>
                 <td className="paths">
@@ -222,6 +224,7 @@ function ForgetDialog({
   onCancel: () => void;
   onConfirm: () => Promise<void>;
 }) {
+  const lib = useLibrary();
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [backupAck, setBackupAck] = useState(!backupWarning);
@@ -263,7 +266,7 @@ function ForgetDialog({
               Without a recent backup, forgotten data can&apos;t be recovered.
             </p>
             <div className="row tight">
-              <Link href="/settings/backups" className="button secondary">
+              <Link href={lib.href('/settings/backups')} className="button secondary">
                 Back up first
               </Link>
               <button type="button" className="secondary" onClick={() => setBackupAck(true)}>

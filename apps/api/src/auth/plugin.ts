@@ -84,7 +84,11 @@ export async function registerAuth(root: FastifyInstance, opts: AuthOptions): Pr
     if (access === 'viewer') {
       const vt = req.cookies[VIEWER_SESSION_COOKIE];
       const resolved = vt ? await opts.sessions.resolve(vt) : null;
-      if (resolved?.session.kind === 'viewer' && resolved.session.inviteId) {
+      if (
+        resolved?.session.kind === 'viewer' &&
+        resolved.session.inviteId &&
+        resolved.session.libraryId
+      ) {
         req.viewer = resolved.session;
         return;
       }

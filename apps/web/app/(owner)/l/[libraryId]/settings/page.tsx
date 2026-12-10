@@ -3,10 +3,15 @@ import { ChangePasswordForm, SignOutButton } from '@/components/auth-forms';
 import { LibrarySettingsForm } from '@/components/library-settings';
 import { serverApi } from '@/lib/api';
 import { getAuthConfig } from '@/lib/auth';
+import { libraryUrls } from '@/lib/library';
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ params }: { params: Promise<{ libraryId: string }> }) {
+  const { libraryId } = await params;
+  const lib = libraryUrls(libraryId);
   const config = await getAuthConfig();
-  const { data: library } = await (await serverApi()).GET('/api/settings', { cache: 'no-store' });
+  const { data: library } = await (
+    await serverApi(libraryId)
+  ).GET('/api/settings', { cache: 'no-store' });
   return (
     <main className="narrow">
       <h1>Settings</h1>
@@ -21,7 +26,8 @@ export default async function SettingsPage() {
       <section>
         <h2>Backups</h2>
         <p className="muted">
-          Daily database backups and restore. <Link href="/settings/backups">Manage backups</Link>
+          Daily database backups and restore.{' '}
+          <Link href={lib.href('/settings/backups')}>Manage backups</Link>
         </p>
       </section>
 
@@ -29,7 +35,7 @@ export default async function SettingsPage() {
         <h2>Sharing</h2>
         <p className="muted">
           Invite codes that let people view chosen albums.{' '}
-          <Link href="/settings/sharing">Manage invites</Link>
+          <Link href={lib.href('/settings/sharing')}>Manage invites</Link>
         </p>
       </section>
 

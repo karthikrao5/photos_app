@@ -21,8 +21,9 @@ import type { GridItem } from '@photos/shared';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useShowRejected } from '@/components/prefs';
-import { api, thumbUrl } from '@/lib/browser-api';
+import { api } from '@/lib/browser-api';
 import { useEdit } from '@/lib/use-edit';
+import { useLibrary } from '@/lib/use-library';
 
 const MAX = 2000;
 
@@ -130,6 +131,7 @@ export function AlbumOrder({
 }
 
 function SortableThumb({ item }: { item: GridItem }) {
+  const lib = useLibrary();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
   });
@@ -142,7 +144,7 @@ function SortableThumb({ item }: { item: GridItem }) {
       {...attributes}
       {...listeners}
     >
-      {item.hash && <img src={thumbUrl(item.hash)} alt="" draggable={false} />}
+      {item.hash && <img src={lib.thumb(item.hash)} alt="" draggable={false} />}
     </li>
   );
 }

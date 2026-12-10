@@ -9,7 +9,12 @@ import { createAlbumsService } from '../../src/library/albums.ts';
 import { createBrowseApi } from '../../src/library/browse.ts';
 import { createCurationApi } from '../../src/library/curation.ts';
 import { createMetadataReader } from '../../src/library/extract.ts';
-import { createInviteService, formatCode, normalizeCode } from '../../src/sharing/invites.ts';
+import {
+  createInviteService,
+  findInviteByCode,
+  formatCode,
+  normalizeCode,
+} from '../../src/sharing/invites.ts';
 import { buildTestApp, FAST_SCRYPT, memoryOwnerStore, sessionCookie } from '../helpers.ts';
 import { libraryFixture } from './library-fixture.ts';
 
@@ -61,7 +66,7 @@ async function setup(enabled = true) {
   await curation.edits.apply({ ids: [c!] }, { trash: true });
 
   const sessions = createSessionStore(db);
-  const browse = createBrowseApi(db, lib.source(), lib.dataDir);
+  const browse = createBrowseApi(db, lib.source(), () => lib.dataDir);
   const invites = createInviteService(db);
   const owner = memoryOwnerStore(await hashPassword('correct horse battery', FAST_SCRYPT));
   const { app } = await buildTestApp({
@@ -70,7 +75,17 @@ async function setup(enabled = true) {
     browse,
     curation,
     organize: { albums, folders: null as never },
-    share: { enabled, invites, sessions, browse },
+    share: {
+      enabled,
+      invites,
+      sessions,
+      browse,
+      redeem: async (code) => {
+        const found = await findInviteByCode(pool, code);
+        if (found) await invites.touch(found.id);
+        return found;
+      },
+    },
   });
   const login = await app.inject({
     method: 'POST',

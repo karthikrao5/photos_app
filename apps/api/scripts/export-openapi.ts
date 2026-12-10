@@ -11,6 +11,8 @@ const out = path.resolve(here, '../../../packages/api-client/openapi.json');
 
 const unused = () => Promise.reject(new Error('not available during export'));
 const app = await buildApp({
+  inLibrary: (_id, fn) => fn(),
+  libraries: { listOpen: unused, isOpen: unused, ensureFirst: unused },
   config: { APP_VERSION: 'dev', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' },
   checks: { database: unused, workerHeartbeat: unused, pathAccess: unused, backup: unused },
   backups: { get: unused, request: unused },
@@ -37,6 +39,7 @@ const app = await buildApp({
     invites: new Proxy({}, { get: () => unused }) as never,
     sessions: new Proxy({}, { get: () => unused }) as never,
     browse: new Proxy({}, { get: () => unused }) as never,
+    redeem: unused,
   },
   maintenance: {
     missing: { list: unused, backupAge: unused, forget: unused },

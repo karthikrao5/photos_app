@@ -292,7 +292,7 @@ async function resolveNames(
     await tx.execute(sql`
       insert into ${table} (name)
       select n from jsonb_array_elements_text(${json(names)}) as n
-      on conflict ((lower(name))) do nothing`);
+      on conflict (library_id, (lower(name))) do nothing`);
   }
   const rows = await tx.execute<{ id: string; key: string }>(sql`
     select id, lower(name) as key from ${table}
@@ -440,7 +440,7 @@ async function undoFloorSeq(db: Executor): Promise<number> {
 }
 
 function toSummary(
-  op: typeof editOperations.$inferSelect,
+  op: Omit<typeof editOperations.$inferSelect, 'libraryId'>,
   floorSeq: number,
   undone: boolean,
 ): OperationSummary {

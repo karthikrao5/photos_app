@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { CuratedValues, GridItem, ItemDetail, TimelineIndex } from '@photos/shared';
 import { and, asc, desc, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
+import { parallel } from '../db/scope.ts';
 import {
   derivatives,
   extractedMetadata,
@@ -60,7 +61,8 @@ const timelineOrder = [
 export function createBrowseApi(
   db: Db,
   source: Source,
-  dataDir: string,
+  /** The current library's folder for generated files. */
+  dataDirFor: () => string,
   defaultZone: () => Promise<string> = async () => 'UTC',
 ): BrowseApi {
   const gridSelect = {
@@ -87,7 +89,11 @@ export function createBrowseApi(
       .leftJoin(files, eq(files.id, items.primaryFileId))
       .leftJoin(
         derivatives,
-        and(eq(derivatives.contentHash, files.contentHash), eq(derivatives.kind, 'thumb')),
+        and(
+          eq(derivatives.libraryId, files.libraryId),
+          eq(derivatives.contentHash, files.contentHash),
+          eq(derivatives.kind, 'thumb'),
+        ),
       );
   type Row = Awaited<ReturnType<ReturnType<typeof gridBase>['execute']>>[number];
   const toGrid = (r: Row): GridItem => ({
@@ -252,7 +258,7 @@ export function createBrowseApi(
         .where(and(eq(derivatives.contentHash, hash), eq(derivatives.kind, kind)));
       if (!row) return { status: 'unknown' };
       if (row.status !== 'ready') return { status: row.status };
-      const p = derivedPath(dataDir, hash, kind);
+      const p = derivedPath(dataDirFor(), hash, kind);
       return (await fileExists(p)) ? { path: p } : { status: 'pending' };
     },
 
@@ -284,9 +290,9 @@ export function createBrowseApi(
     openOriginal: (rel, range) => source.openRead(rel, range),
 
     async fullJpeg(hash, file) {
-      const out = derivedPath(dataDir, hash, 'full');
+      const out = derivedPath(dataDirFor(), hash, 'full');
       if (await fileExists(out)) return out;
-      const opened = await openImage(source, file, dataDir);
+      const opened = await openImage(source, file, dataDirFor());
       try {
         await mkdir(path.dirname(out), { recursive: true });
         const tmp = `${out}.${process.pid}.${Date.now()}.tmp`;
@@ -313,17 +319,19 @@ export function createBrowseApi(
 
     async list(q, offset, limit) {
       const where = listWhere(q);
-      const [rows, [count]] = await Promise.all([
-        gridBase()
-          .where(where)
-          .orderBy(...listOrder(q))
-          .offset(offset)
-          .limit(limit),
-        db
-          .select({ n: sql<number>`count(*)::int` })
-          .from(items)
-          .where(where),
-      ]);
+      const [rows, [count]] = await parallel(
+        () =>
+          gridBase()
+            .where(where)
+            .orderBy(...listOrder(q))
+            .offset(offset)
+            .limit(limit),
+        () =>
+          db
+            .select({ n: sql<number>`count(*)::int` })
+            .from(items)
+            .where(where),
+      );
       return { items: rows.map(toGrid), total: count?.n ?? 0 };
     },
 

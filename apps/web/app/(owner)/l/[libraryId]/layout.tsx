@@ -7,17 +7,25 @@ import { SystemBanner } from '@/components/system-banner';
 import { NavLinks } from '@/components/nav';
 import { Providers } from '@/components/providers';
 import { requireOwner } from '@/lib/auth';
+import { libraryUrls } from '@/lib/library';
 
 export const dynamic = 'force-dynamic';
 
-/** Every page in this group is owner-only (ADR-0006, D6.1). */
-export default async function OwnerLayout({ children }: { children: ReactNode }) {
-  await requireOwner();
+/** Every page in this group is owner-only (ADR-0006, D6.1), inside one library (plan M1). */
+export default async function OwnerLayout({
+  children,
+  params,
+}: {
+  children: ReactNode;
+  params: Promise<{ libraryId: string }>;
+}) {
+  const { libraryId } = await params;
+  await requireOwner(libraryUrls(libraryId).href('/'));
   return (
-    <Providers>
+    <Providers key={libraryId}>
       <div className="app-shell">
         <header className="topbar">
-          <Link href="/" className="brand">
+          <Link href={libraryUrls(libraryId).href('/')} className="brand">
             Photos
           </Link>
           <Suspense>
@@ -28,8 +36,8 @@ export default async function OwnerLayout({ children }: { children: ReactNode })
             <SignOutButton />
           </nav>
         </header>
-        <SystemBanner />
-        <BackupBanner />
+        <SystemBanner libraryId={libraryId} />
+        <BackupBanner libraryId={libraryId} />
         <div className="app-content">{children}</div>
       </div>
     </Providers>

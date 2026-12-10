@@ -3,21 +3,31 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import path from 'node:path';
 import pg from 'pg';
 import { createDb } from '../../src/db/client.ts';
+import { ensureAppRole } from '../../src/db/roles.ts';
+import { APP_ROLE, APP_ROLE_PASSWORD, TEST_LIBRARY_ID, OTHER_LIBRARY_ID } from './ids.ts';
 
 /**
  * Creates (if needed) and migrates a dedicated test database next to the one in
  * DATABASE_URL (the dev Postgres from `pnpm db:up`), and exposes it as TEST_DATABASE_URL.
+ *
+ * Tests connect as the table owner, which row-level security doesn't apply to. Two libraries
+ * exist, and the database's default library is TEST_LIBRARY_ID, so tests that write rows
+ * without a library scope land there. test/db/isolation.test.ts connects as the app role
+ * (APP_TEST_DATABASE_URL), which RLS does apply to.
  */
 export default async function setup({
   provide,
 }: {
-  provide: (k: 'testDatabaseUrl', v: string) => void;
+  provide: (k: 'testDatabaseUrl' | 'appTestDatabaseUrl', v: string) => void;
 }) {
   for (const f of ['.env.local', '.env.development']) {
-    if (!process.env.DATABASE_URL && existsSync(f)) process.loadEnvFile(f);
+    if (!process.env.DATABASE_ADMIN_URL && existsSync(f)) process.loadEnvFile(f);
   }
-  const base = process.env.DATABASE_URL;
-  if (!base) throw new Error('DATABASE_URL is not set: run `pnpm db:up` and use `pnpm test:db`.');
+  // The owner connection: it creates the test database and the app role.
+  const base = process.env.DATABASE_ADMIN_URL;
+  if (!base) {
+    throw new Error('DATABASE_ADMIN_URL is not set: run `pnpm db:up` and use `pnpm test:db`.');
+  }
   const url = new URL(base);
   const testDb = `${url.pathname.slice(1)}_test`;
 
@@ -36,12 +46,28 @@ export default async function setup({
   url.pathname = `/${testDb}`;
   const { db, pool } = createDb(url.toString());
   await migrate(db, { migrationsFolder: path.resolve(import.meta.dirname, '../../drizzle') });
+  await ensureAppRole(db, { role: APP_ROLE, password: APP_ROLE_PASSWORD });
+  await pool.query(
+    `insert into libraries (id, name, status, approved_at) values
+       ($1, 'Test library', 'approved', now()), ($2, 'Other library', 'approved', now())
+     on conflict (id) do nothing`,
+    [TEST_LIBRARY_ID, OTHER_LIBRARY_ID],
+  );
+  await pool.query(`alter database "${testDb}" set app.library_id to '${TEST_LIBRARY_ID}'`);
+  // ...but the app role, like in production, starts with no library: only a library scope
+  // (src/db/scope.ts) gives it one.
+  await pool.query(`alter role "${APP_ROLE}" in database "${testDb}" set app.library_id to ''`);
   await pool.end();
   provide('testDatabaseUrl', url.toString());
+  const appUrl = new URL(url);
+  appUrl.username = APP_ROLE;
+  appUrl.password = APP_ROLE_PASSWORD;
+  provide('appTestDatabaseUrl', appUrl.toString());
 }
 
 declare module 'vitest' {
   export interface ProvidedContext {
     testDatabaseUrl: string;
+    appTestDatabaseUrl: string;
   }
 }

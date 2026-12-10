@@ -129,7 +129,7 @@ export async function generateDerivatives(
           bytes: info.size,
         })
         .onConflictDoUpdate({
-          target: [derivatives.contentHash, derivatives.kind],
+          target: [derivatives.libraryId, derivatives.contentHash, derivatives.kind],
           set: {
             status: 'ready',
             width: info.width,

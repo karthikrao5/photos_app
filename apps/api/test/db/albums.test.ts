@@ -30,7 +30,7 @@ beforeEach(async () => {
 });
 afterEach(() => lib.teardown());
 
-const browse = () => createBrowseApi(db, lib.source(), lib.dataDir);
+const browse = () => createBrowseApi(db, lib.source(), () => lib.dataDir);
 const order = async (albumId: string) =>
   (await browse().list({ view: 'album', albumId, showRejected: true }, 0, 1000)).items.map(
     (i) => i.id,

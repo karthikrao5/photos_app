@@ -1,8 +1,12 @@
 import { createApiClient } from '@photos/api-client';
+import { libraryIdFromPath } from './library';
 
-/** Browser-side client: relative /api URLs, routed by the reverse proxy (or next dev rewrites). */
-export const api = createApiClient('');
-
-export const thumbUrl = (hash: string) => `/api/media/h/${hash}/thumb`;
-export const previewUrl = (hash: string) => `/api/media/h/${hash}/preview`;
-export const originalUrl = (id: string) => `/api/media/items/${id}/original`;
+/**
+ * Browser-side client: relative /api URLs, routed by the reverse proxy (or next dev rewrites).
+ * Library routes go to the library in the page's URL (/l/<id>/...); media URLs come from
+ * useLibrary().
+ */
+export const api = createApiClient('', {
+  libraryId: () =>
+    typeof window === 'undefined' ? undefined : libraryIdFromPath(window.location.pathname),
+});

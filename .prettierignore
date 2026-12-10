@@ -5,3 +5,5 @@ apps/api/drizzle/meta/
 dist/
 docs/
 apps/web/next-env.d.ts
+packages/api-client/openapi.client.json
+packages/api-client/src/library-routes.ts

@@ -10,6 +10,17 @@ import type { OrganizeApi } from '../src/routes/albums.ts';
 import type { CurationApi } from '../src/routes/edits.ts';
 import type { SystemChecks } from '../src/system/checks.ts';
 
+export { TEST_LIBRARY_ID } from './db/ids.ts';
+import { TEST_LIBRARY_ID } from './db/ids.ts';
+
+/** `/api/<library route>` → `/api/libraries/<test library>/<library route>` (plan M1). */
+export function libUrl(url: string, libraryId = TEST_LIBRARY_ID): string {
+  return url.replace(
+    /^\/api\/(?!auth\/|public\/|backups|status|ready|health|libraries|docs)/,
+    `/api/libraries/${libraryId}/`,
+  );
+}
+
 export const testConfig = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' };
 
 /** In-memory stand-ins for the Postgres stores (those are covered by test/db/*.test.ts). */
@@ -40,7 +51,7 @@ export function memorySessionStore(): SessionStore & { all: Map<string, Session>
   const h = (t: string) => createHash('sha256').update(t).digest('base64url');
   return {
     all,
-    async create(kind, _userAgent, inviteId) {
+    async create(kind, _userAgent, viewer) {
       const token = randomBytes(32).toString('base64url');
       const now = new Date();
       const session: Session = {
@@ -49,7 +60,8 @@ export function memorySessionStore(): SessionStore & { all: Map<string, Session>
         createdAt: now,
         lastSeenAt: now,
         expiresAt: new Date(now.getTime() + SESSION_IDLE_TTL_MS),
-        inviteId: inviteId ?? null,
+        inviteId: viewer?.inviteId ?? null,
+        libraryId: viewer?.libraryId ?? null,
       };
       all.set(session.tokenHash, session);
       return { token, session };
@@ -170,6 +182,12 @@ export async function buildTestApp(
   const owner = overrides.owner ?? memoryOwnerStore();
   const sessions = overrides.sessions ?? memorySessionStore();
   const app = await buildApp({
+    inLibrary: (_libraryId, fn) => fn(),
+    libraries: {
+      listOpen: async () => [{ id: TEST_LIBRARY_ID, name: 'Test library' }],
+      isOpen: async (id) => id === TEST_LIBRARY_ID,
+      ensureFirst: async () => {},
+    },
     config: testConfig,
     checks: okChecks(),
     ...overrides,
@@ -183,6 +201,7 @@ export async function buildTestApp(
       invites: new Proxy({}, { get: () => unavailable }) as never,
       sessions: memorySessionStore(),
       browse: new Proxy({}, { get: () => unavailable }) as never,
+      redeem: unavailable,
     },
     maintenance: overrides.maintenance ?? {
       missing: { list: unavailable, backupAge: unavailable, forget: unavailable },
@@ -198,6 +217,16 @@ export async function buildTestApp(
       }),
     },
   });
+  // Tests name library routes as /api/<route>; send them to the test library's prefix.
+  const inject = app.inject.bind(app) as (opts: unknown) => unknown;
+  (app as { inject: unknown }).inject = (opts: string | { url?: string }) =>
+    inject(
+      typeof opts === 'string'
+        ? libUrl(opts)
+        : opts.url
+          ? { ...opts, url: libUrl(opts.url) }
+          : opts,
+    );
   return { app, owner, sessions };
 }
 

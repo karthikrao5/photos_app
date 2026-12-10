@@ -1,5 +1,6 @@
 'use client';
 
+import { useLibrary } from '@/lib/use-library';
 import type { DuplicatesResponse } from '@photos/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -12,6 +13,7 @@ const PAGE = 100;
 
 /** The duplicates report (D2.5): the app lists them; cleaning up is done with other tools. */
 export default function DuplicatesPage() {
+  const lib = useLibrary();
   const [sort, setSort] = useState<Sort>('wasted');
   const [page, setPage] = useState(0);
   const toast = useToast();
@@ -60,7 +62,7 @@ export default function DuplicatesPage() {
             </label>
             <a
               className="button secondary"
-              href={`/api/duplicates/export?sort=${sort}`}
+              href={lib.api(`/duplicates/export?sort=${sort}`)}
               download
               data-testid="download-duplicates"
             >

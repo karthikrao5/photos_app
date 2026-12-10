@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { FlatGrid } from '@/components/photos/flat-grid';
+import { useLibrary } from '@/lib/use-library';
 
 function SearchResults() {
+  const lib = useLibrary();
   const q = useSearchParams().get('q') ?? '';
   if (!q.trim())
     return (
@@ -42,7 +44,7 @@ function SearchResults() {
       actions={({ total }) =>
         total > 0 && (
           <Link
-            href={`/triage?set=${encodeURIComponent(`search:${q}`)}`}
+            href={lib.href(`/triage?set=${encodeURIComponent(`search:${q}`)}`)}
             className="button secondary"
           >
             Triage these

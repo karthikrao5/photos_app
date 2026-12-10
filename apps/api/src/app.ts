@@ -8,6 +8,9 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { type AuthOptions, registerAuth } from './auth/plugin.ts';
+import type { LibrariesService } from './library/libraries.ts';
+import { librariesRoutes } from './routes/libraries.ts';
+import { type InLibrary, scopeToInvite, scopeToLibrary } from './routes/scoping.ts';
 import { type BackupApi, backupRoutes } from './routes/backups.ts';
 import type { BrowseApi } from './library/browse.ts';
 import { albumRoutes, type OrganizeApi } from './routes/albums.ts';
@@ -20,6 +23,9 @@ import { mediaRoutes } from './routes/media.ts';
 import { systemRoutes, type SystemRoutesOptions } from './routes/system.ts';
 
 export interface AppDeps extends SystemRoutesOptions {
+  /** Runs a request in its library's scope (src/db/scope.ts): one connection, set to it. */
+  inLibrary: InLibrary;
+  libraries: LibrariesService;
   auth: AuthOptions;
   backups: BackupApi;
   library: LibraryApi;
@@ -71,25 +77,38 @@ export async function buildApp(deps: AppDeps) {
 
   await app.register(systemRoutes, { prefix: '/api', ...deps });
   await app.register(backupRoutes, { prefix: '/api', backups: deps.backups });
-  await app.register(libraryRoutes, { prefix: '/api', library: deps.library });
-  await app.register(browseRoutes, {
-    prefix: '/api',
-    browse: deps.browse,
-    photosDirHost: deps.photosDirHost,
-  });
-  await app.register(mediaRoutes, { prefix: '/api', browse: deps.browse });
-  await app.register(editRoutes, { prefix: '/api', curation: deps.curation });
-  await app.register(albumRoutes, { prefix: '/api', organize: deps.organize });
-  await app.register(inviteRoutes, { prefix: '/api', share: deps.share });
+  await app.register(librariesRoutes, { prefix: '/api', libraries: deps.libraries });
+
+  // Everything about one library's contents (plan M1, src/routes/scoping.ts).
+  await app.register(
+    async (lib) => {
+      lib.addHook('onRoute', (route) => scopeToLibrary(route, deps));
+      await lib.register(libraryRoutes, { library: deps.library });
+      await lib.register(browseRoutes, { browse: deps.browse, photosDirHost: deps.photosDirHost });
+      await lib.register(mediaRoutes, { browse: deps.browse });
+      await lib.register(editRoutes, { curation: deps.curation });
+      await lib.register(albumRoutes, { organize: deps.organize });
+      await lib.register(inviteRoutes, { share: deps.share });
+      await lib.register(maintenanceRoutes, {
+        maintenance: deps.maintenance,
+        photosDirHost: deps.photosDirHost,
+      });
+    },
+    { prefix: '/api/libraries/:libraryId' },
+  );
+
   // Public share API: only exists when sharing is on, so it 404s otherwise (R1).
   if (deps.share.enabled) {
-    await app.register(viewerRoutes, { prefix: '/api/public/s', share: deps.share });
+    await app.register(
+      async (viewer) => {
+        viewer.addHook('onRoute', (route) =>
+          scopeToInvite(route, { inLibrary: deps.inLibrary, invites: deps.share.invites }),
+        );
+        await viewer.register(viewerRoutes, { share: deps.share });
+      },
+      { prefix: '/api/public/s' },
+    );
   }
-  await app.register(maintenanceRoutes, {
-    prefix: '/api',
-    maintenance: deps.maintenance,
-    photosDirHost: deps.photosDirHost,
-  });
 
   return app;
 }

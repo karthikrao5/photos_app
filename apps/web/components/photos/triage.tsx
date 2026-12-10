@@ -7,12 +7,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCounts } from '@/components/nav';
 import { useShowRejected } from '@/components/prefs';
 import { useToast } from '@/components/toasts';
-import { api, previewUrl, thumbUrl } from '@/lib/browser-api';
+import { api } from '@/lib/browser-api';
 import { formatDay } from '@/lib/dates';
 import { actionFor, TRIAGE_SHORTCUTS } from '@/lib/shortcuts';
 import { useEdit } from '@/lib/use-edit';
 import { type FlatQuery, useFlatList } from '@/lib/use-flat-list';
 import { AlbumPicker } from './album-picker';
+import { useLibrary } from '@/lib/use-library';
 
 type Local = Partial<Pick<GridItem, 'favorite' | 'rejected' | 'inbox'>>;
 type Prompt = null | { kind: 'tag' | 'person' | 'caption' | 'album'; value: string };
@@ -45,6 +46,7 @@ const BEHIND = 2;
  * positions don't shift. Edits show immediately and are saved in the background.
  */
 export function Triage() {
+  const lib = useLibrary();
   const router = useRouter();
   const params = useSearchParams();
   const set = params.get('set') ?? 'inbox';
@@ -85,7 +87,7 @@ export function Triage() {
       keep.add(it.hash);
       if (!decoded.current.has(it.hash)) {
         const img = new Image();
-        img.src = previewUrl(it.hash);
+        img.src = lib.preview(it.hash);
         void img.decode().catch(() => {});
         decoded.current.set(it.hash, img);
       }
@@ -113,7 +115,7 @@ export function Triage() {
     (action: ReturnType<typeof actionFor>) => {
       if (!action) return false;
       if (action === 'exit') {
-        router.push(backHref(query));
+        router.push(lib.href(backHref(query)));
         return true;
       }
       if (action === 'help') {
@@ -203,7 +205,7 @@ export function Triage() {
                   ? `${counts.inbox.toLocaleString()} still in the Inbox.`
                   : 'The Inbox is empty.'}
             </p>
-            <button type="button" onClick={() => router.push(backHref(query))}>
+            <button type="button" onClick={() => router.push(lib.href(backHref(query)))}>
               {query.view === 'inbox' ? 'Back to the Inbox' : 'Back'}
             </button>
           </div>
@@ -211,9 +213,9 @@ export function Triage() {
           <img
             key={item.hash}
             className="viewer-img"
-            src={previewUrl(item.hash)}
+            src={lib.preview(item.hash)}
             alt=""
-            onError={(e) => ((e.target as HTMLImageElement).src = thumbUrl(item.hash!))}
+            onError={(e) => ((e.target as HTMLImageElement).src = lib.thumb(item.hash!))}
           />
         ) : (
           <div className="viewer-loading" />

@@ -12,7 +12,10 @@ import { createSource } from './library/source.ts';
 import { createLoginMethod } from './auth/index.ts';
 import { createOwnerStore } from './auth/owner.ts';
 import { createSessionStore } from './auth/sessions.ts';
-import { createInviteService } from './sharing/invites.ts';
+import { createInviteService, findInviteByCode } from './sharing/invites.ts';
+import { createLibrariesService } from './library/libraries.ts';
+import { libraryDataDir, libraryJob } from './jobs/library-jobs.ts';
+import { scopedDb, withLibrary } from './db/scope.ts';
 import { loadConfig } from './config.ts';
 import { createDb } from './db/client.ts';
 import { createSystemChecks } from './system/checks.ts';
@@ -21,36 +24,55 @@ const config = loadConfig();
 const { db, pool } = createDb(config.DATABASE_URL);
 const boss = await startBoss(config.DATABASE_URL, 'api');
 
+// Installation-level data (sessions, the owner, backups, libraries) uses the pool directly.
+// Library data goes through `lib`, which always means the current library's scoped
+// connection (src/db/scope.ts); using it outside a library scope throws.
+const lib = scopedDb();
 const sessions = createSessionStore(db);
+const libraries = createLibrariesService(db);
+const dataDirFor = () => libraryDataDir(config.DATA_DIR);
 const browse = createBrowseApi(
-  db,
+  lib,
   createSource(config.PHOTOS_SOURCE_DIR),
-  config.DATA_DIR,
-  async () => (await getSettings(db, config.TZ)).defaultTimeZone,
+  dataDirFor,
+  async () => (await getSettings(lib, config.TZ)).defaultTimeZone,
 );
+const invites = createInviteService(lib);
 
 const app = await buildApp({
+  inLibrary: (libraryId, fn) => withLibrary(pool, libraryId, null, fn),
+  libraries,
   config,
   checks: createSystemChecks(db),
   auth: {
     sessions,
     loginMethod: createLoginMethod(config, {
-      owner: createOwnerStore(db),
+      owner: createOwnerStore(db, () => libraries.ensureFirst()),
       setupToken: config.SETUP_TOKEN,
     }),
   },
   backups: createBackupApi(db, boss, config),
-  library: createLibraryApi(db, boss, config.DATA_DIR),
+  library: createLibraryApi(lib, boss, dataDirFor),
   browse,
-  curation: createCurationApi(db, config.TZ),
+  curation: createCurationApi(lib, config.TZ),
   organize: {
-    albums: createAlbumsService(db, {
-      reindexAlbum: (albumId) => boss.send(Queues.searchReindex, { albumId }),
+    albums: createAlbumsService(lib, {
+      reindexAlbum: (albumId) => boss.send(Queues.searchReindex, libraryJob({ albumId })),
     }),
-    folders: createFoldersService(db),
+    folders: createFoldersService(lib),
   },
-  maintenance: { missing: createMissingService(db), duplicates: createDuplicatesService(db) },
-  share: { invites: createInviteService(db), sessions, browse, enabled: config.SHARING_ENABLED },
+  maintenance: { missing: createMissingService(lib), duplicates: createDuplicatesService(lib) },
+  share: {
+    invites,
+    sessions,
+    browse,
+    enabled: config.SHARING_ENABLED,
+    async redeem(code) {
+      const invite = await findInviteByCode(pool, code);
+      if (invite) await withLibrary(pool, invite.libraryId, null, () => invites.touch(invite.id));
+      return invite;
+    },
+  },
   photosDirHost: config.PHOTOS_DIR_HOST,
   logger: { level: config.LOG_LEVEL },
   trustProxy: config.TRUST_PROXY,

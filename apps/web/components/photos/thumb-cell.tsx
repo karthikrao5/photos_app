@@ -2,8 +2,8 @@
 
 import type { GridItem } from '@photos/shared';
 import type { MouseEvent } from 'react';
-import { thumbUrl } from '@/lib/browser-api';
 import { isApproximate } from '@/lib/dates';
+import { useLibrary } from '@/lib/use-library';
 
 /** One square thumbnail. Shared by every grid (timeline, Inbox, albums, folders, search, Trash). */
 export function ThumbCell({
@@ -23,6 +23,7 @@ export function ThumbCell({
   onClick?: (e: MouseEvent) => void;
   onCheck?: (e: MouseEvent) => void;
 }) {
+  const lib = useLibrary();
   if (!item) return <div className="cell loading" style={{ width: size, height: size }} />;
   const classes = [
     'cell',
@@ -45,7 +46,7 @@ export function ThumbCell({
       data-item={item.id}
     >
       {item.hash && (
-        <img src={thumbUrl(item.hash)} alt="" loading="lazy" decoding="async" draggable={false} />
+        <img src={lib.thumb(item.hash)} alt="" loading="lazy" decoding="async" draggable={false} />
       )}
       {onCheck && (
         <button

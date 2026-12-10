@@ -4,9 +4,10 @@ import type { GridItem, ItemDetail } from '@photos/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { viewerActionFor } from '@/lib/shortcuts';
-import { api, originalUrl, previewUrl, thumbUrl } from '@/lib/browser-api';
+import { api } from '@/lib/browser-api';
 import { formatDay } from '@/lib/dates';
 import { DetailPanel, describeDate } from './detail-panel';
+import { useLibrary } from '@/lib/use-library';
 
 /**
  * Full-screen viewer over any ordered list of items: ← → to step, Esc to close, i for info,
@@ -25,6 +26,7 @@ export function Viewer({
   ensurePosition: (position: number) => void;
   onClose: () => void;
 }) {
+  const lib = useLibrary();
   const [pos, setPos] = useState(start);
   const [info, setInfo] = useState(false);
   const [original, setOriginal] = useState(false);
@@ -57,7 +59,7 @@ export function Viewer({
     for (const d of [0, 1, -1, 2, -2]) ensurePosition(pos + d);
     for (const d of [1, -1]) {
       const n = itemAt(pos + d);
-      if (n?.hash) new Image().src = previewUrl(n.hash);
+      if (n?.hash) new Image().src = lib.preview(n.hash);
     }
   }, [pos, ensurePosition, itemAt]);
 
@@ -89,7 +91,7 @@ export function Viewer({
 
   const showOriginal = async () => {
     if (!item) return;
-    const res = await fetch(originalUrl(item.id), {
+    const res = await fetch(lib.original(item.id), {
       method: 'GET',
       headers: { range: 'bytes=0-0' },
     });
@@ -106,10 +108,10 @@ export function Viewer({
   const src = !item?.hash
     ? null
     : original
-      ? originalUrl(item.id)
+      ? lib.original(item.id)
       : d && !d.previewReady
-        ? thumbUrl(item.hash)
-        : previewUrl(item.hash);
+        ? lib.thumb(item.hash)
+        : lib.preview(item.hash);
 
   return (
     <div

@@ -1,6 +1,8 @@
 import { createHash, randomInt } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
+import type pg from 'pg';
+import { withCodeLookup } from '../db/scope.ts';
 import { inviteAlbums, invites } from '../db/schema.ts';
 
 /**
@@ -68,6 +70,27 @@ export interface ViewerPhoto {
 
 /** Visible to viewers: not trashed, not rejected, with a primary file (D6.4, D4.5, D4.6). */
 const viewerVisible = sql`i.trashed_at is null and not i.rejected and i.primary_file_id is not null`;
+
+/**
+ * The invite a typed or linked code opens, if it exists and hasn't expired. Runs before any
+ * library is known, so it reads the invite through the code-lookup policy (migration rls).
+ */
+export async function findInviteByCode(
+  pool: pg.Pool,
+  code: string,
+): Promise<{ id: string; libraryId: string } | null> {
+  const normalized = normalizeCode(code);
+  if (!looksLikeCode(normalized)) return null;
+  const codeHash = hashCode(normalized);
+  return withCodeLookup(pool, codeHash, async (db) => {
+    const [row] = (
+      await db.execute<{ id: string; library_id: string }>(sql`
+        select id, library_id from invites
+        where code_hash = ${codeHash} and (expires_at is null or expires_at > now())`)
+    ).rows;
+    return row ? { id: row.id, libraryId: row.library_id } : null;
+  });
+}
 
 export function createInviteService(db: Db) {
   const summaries = async (where = sql`true`): Promise<InviteSummary[]> => {
@@ -176,17 +199,17 @@ export function createInviteService(db: Db) {
       return r.length > 0;
     },
 
-    /** The invite a typed or linked code opens, if it exists and hasn't expired. */
-    async redeem(code: string): Promise<{ id: string } | null> {
-      const normalized = normalizeCode(code);
-      if (!looksLikeCode(normalized)) return null;
-      const [row] = (
-        await db.execute<{ id: string }>(sql`
-          update invites set last_used_at = now()
-          where code_hash = ${hashCode(normalized)} and (expires_at is null or expires_at > now())
-          returning id`)
-      ).rows;
-      return row ?? null;
+    /** Whether an invite still exists and hasn't expired (checked on every viewer request). */
+    async isActive(inviteId: string): Promise<boolean> {
+      const r = await db.execute(sql`
+        select 1 from invites
+        where id = ${inviteId} and (expires_at is null or expires_at > now())`);
+      return r.rows.length > 0;
+    },
+
+    /** Records a viewer's visit, in the invite's library scope. */
+    async touch(inviteId: string): Promise<void> {
+      await db.execute(sql`update invites set last_used_at = now() where id = ${inviteId}`);
     },
 
     /** Albums an invite grants, with visible counts and covers. */
