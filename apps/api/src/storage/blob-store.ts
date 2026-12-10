@@ -4,6 +4,7 @@ import {
   CopyObjectCommand,
   CreateBucketCommand,
   DeleteObjectCommand,
+  ListObjectVersionsCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
@@ -26,6 +27,13 @@ import type { S3Settings } from '../config.ts';
  * that deletes or replaces them. Only staging, generated images and backup dumps can be
  * removed, which `remove` enforces and test/storage-guard.test.ts checks.
  */
+/**
+ * Streaming uploads hold at most queueSize parts (plus one being filled) in memory: 5 MiB parts
+ * (the S3 minimum), two in flight, keep a 2 GB upload under 50 MB of memory (plan, chunk 17)
+ * and still allow objects up to 50 GB (10,000 parts).
+ */
+const MULTIPART = { partSize: 5 * 2 ** 20, queueSize: 2 };
+
 export interface BlobStore {
   readonly bucket: string;
   /** Writes unless the key exists; never replaces an existing object. */
@@ -119,8 +127,7 @@ export function createBlobStore(settings: S3Settings, client = s3Client(settings
               ContentType: opts?.contentType,
               IfNoneMatch: '*',
             },
-            partSize: 8 * 2 ** 20,
-            queueSize: 4,
+            ...MULTIPART,
           }).done();
         }
         return 'created';
@@ -152,8 +159,7 @@ export function createBlobStore(settings: S3Settings, client = s3Client(settings
       const upload = new Upload({
         client,
         params: { Bucket, Key: key, Body: body.pipe(tap) },
-        partSize: 8 * 2 ** 20,
-        queueSize: 4,
+        ...MULTIPART,
       });
       try {
         await upload.done();
@@ -230,6 +236,18 @@ export function createBlobStore(settings: S3Settings, client = s3Client(settings
     async remove(key) {
       if (!REMOVABLE.test(key)) throw new Error(`Refusing to remove ${key}: originals are kept`);
       await client.send(new DeleteObjectCommand({ Bucket, Key: key }));
+      // A staged upload that was refused or abandoned is gone for good, every version of it,
+      // so refused uploads don't take up space until the lifecycle rule runs.
+      if (key.startsWith('staging/')) {
+        const v = await client.send(new ListObjectVersionsCommand({ Bucket, Prefix: key }));
+        for (const o of [...(v.Versions ?? []), ...(v.DeleteMarkers ?? [])]) {
+          if (o.Key === key && o.VersionId) {
+            await client.send(
+              new DeleteObjectCommand({ Bucket, Key: key, VersionId: o.VersionId }),
+            );
+          }
+        }
+      }
     },
 
     async removePrefix(prefix) {

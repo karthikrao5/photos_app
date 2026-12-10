@@ -14,7 +14,13 @@ const config: NextConfig = {
   async rewrites() {
     if (process.env.NODE_ENV !== 'development') return [];
     const api = process.env.API_INTERNAL_URL ?? 'http://localhost:3001';
-    return [{ source: '/api/:path*', destination: `${api}/api/:path*` }];
+    return [
+      { source: '/api/:path*', destination: `${api}/api/:path*` },
+      // Phone backup (WebDAV) in development; the dev server limits bodies to 10 MB, so send
+      // large files to the API (:3001/dav/) directly.
+      { source: '/dav', destination: `${api}/dav` },
+      { source: '/dav/:path*', destination: `${api}/dav/:path*` },
+    ];
   },
 };
 

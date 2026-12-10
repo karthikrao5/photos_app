@@ -863,3 +863,33 @@ export const uploads = pgTable(
     index().on(t.libraryId, t.status),
   ],
 );
+
+/**
+ * Device passwords for phone backup (ADR-0011, D11.4): upload-only credentials for one library.
+ * `id` is public (the WebDAV username, `dp_…`); only a SHA-256 of the secret is kept. Each
+ * device uploads into its own folder of the library's uploads, `folder_name`.
+ */
+export const devicePasswords = pgTable(
+  'device_passwords',
+  {
+    id: text().primaryKey(),
+    accountId: uuid()
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    libraryId: uuid()
+      .notNull()
+      .references(() => libraries.id, { onDelete: 'cascade' }),
+    label: text().notNull(),
+    folderName: text().notNull(),
+    secretHash: text().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp({ withTimezone: true }),
+    revokedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    index().on(t.accountId),
+    uniqueIndex('device_passwords_active_folder_key')
+      .on(t.libraryId, t.folderName)
+      .where(sql`revoked_at is null`),
+  ],
+);

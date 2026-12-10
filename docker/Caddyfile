@@ -12,6 +12,18 @@
 		reverse_proxy api:3001
 	}
 
+	# Phone backup over WebDAV (ADR-0012, D12.3). No body size limit, and no compression of
+	# what's streamed; long uploads over slow connections need the long timeouts.
+	handle /dav* {
+		reverse_proxy api:3001 {
+			flush_interval -1
+			transport http {
+				read_timeout 6h
+				write_timeout 6h
+			}
+		}
+	}
+
 	# Everything else, including the share pages under /s/ (ADR-0006 D6.2). To put only the
 	# share pages on the internet, see Caddyfile.public-share.example.
 	handle {

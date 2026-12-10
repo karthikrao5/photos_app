@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { AccountMenu, SignOutEverywhereButton } from '@/components/account-menu';
+import { DevicePasswords } from '@/components/device-passwords';
 import { LeaveLibraryButton } from '@/components/leave-library';
 import { serverApi } from '@/lib/api';
 import { requireAccount } from '@/lib/auth';
@@ -11,6 +12,9 @@ export default async function AccountPage() {
   const me = await requireAccount('/account');
   // The last admin can't leave (D13.1): count the admins of libraries you run.
   const soleAdmin = new Set<string>();
+  const devices =
+    (await (await serverApi()).GET('/api/device-passwords', { cache: 'no-store' })).data
+      ?.devicePasswords ?? [];
   await Promise.all(
     me.libraries
       .filter((l) => l.role === 'admin')
@@ -62,7 +66,17 @@ export default async function AccountPage() {
       </section>
 
       <section>
-        <h2>Devices</h2>
+        <h2>Phone backup</h2>
+        <DevicePasswords
+          devices={devices}
+          libraries={me.libraries
+            .filter((l) => l.role !== 'viewer')
+            .map((l) => ({ id: l.id, name: l.name }))}
+        />
+      </section>
+
+      <section>
+        <h2>Sessions</h2>
         <p className="muted">Sign out everywhere, including this browser.</p>
         <SignOutEverywhereButton />
       </section>

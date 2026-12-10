@@ -35,7 +35,17 @@ if (cmd === 'signin') {
   try {
     const context = await browser.newContext({ baseURL: base });
     const page = await context.newPage();
-    await page.goto('/api/auth/start?next=/');
+    // Chromium aborts a load with ERR_NETWORK_CHANGED while Docker is still adding the
+    // stack's network interfaces; that one error is worth another try.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await page.goto('/api/auth/start?next=/');
+        break;
+      } catch (err) {
+        if (attempt >= 5 || !String(err).includes('ERR_NETWORK_CHANGED')) throw err;
+        await page.waitForTimeout(2000);
+      }
+    }
     await universalLogin(page, user);
     // `/` opens the account's library, or /welcome when it has none yet.
     await page.waitForURL((u) => u.origin === base && u.pathname !== '/', { timeout: 30_000 });

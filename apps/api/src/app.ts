@@ -27,6 +27,9 @@ import { type CurationApi, editRoutes } from './routes/edits.ts';
 import { type LibraryApi, libraryRoutes } from './routes/library.ts';
 import { mediaRoutes } from './routes/media.ts';
 import { memberRoutes, type MembersDeps, redeemRoutes } from './routes/members.ts';
+import { DAV_METHODS, type DavDeps, davRoutes } from './dav/webdav.ts';
+import type { DevicePasswordService } from './devices/device-passwords.ts';
+import { devicePasswordRoutes } from './routes/device-passwords.ts';
 import { systemRoutes, type SystemRoutesOptions } from './routes/system.ts';
 
 export interface AppDeps extends SystemRoutesOptions {
@@ -42,6 +45,8 @@ export interface AppDeps extends SystemRoutesOptions {
   maintenance: MaintenanceApi;
   share: ShareDeps;
   members: MembersDeps;
+  /** Phone backup (ADR-0011 D11.4, ADR-0012 D12.3); left out in tests that don't need it. */
+  devices?: { devicePasswords: DevicePasswordService; dav: DavDeps };
   /** The photos folder's path on the host, for the Empty trash export (D4.6). */
   photosDirHost?: string;
   logger?: FastifyServerOptions['logger'];
@@ -110,6 +115,15 @@ export async function buildApp(deps: AppDeps) {
     accounts: deps.auth.accounts,
   });
   await app.register(redeemRoutes, { prefix: '/api', ...deps.members });
+  if (deps.devices) {
+    await app.register(devicePasswordRoutes, {
+      prefix: '/api',
+      devicePasswords: deps.devices.devicePasswords,
+      publicUrl: deps.members.publicUrl,
+    });
+    for (const m of DAV_METHODS) app.addHttpMethod(m, { hasBody: true });
+    await app.register(davRoutes, deps.devices.dav);
+  }
 
   // Everything about one library's contents (plan M1, src/routes/scoping.ts).
   await app.register(

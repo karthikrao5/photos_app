@@ -22,6 +22,7 @@ import { scopedDb, withAccount, withLibrary } from './db/scope.ts';
 import { loadConfig, signInSettings, storageSettings } from './config.ts';
 import { createDb } from './db/client.ts';
 import { createSystemChecks, WORKER_STALE_AFTER_MS } from './system/checks.ts';
+import { createDevicePasswordService, verifyDevicePassword } from './devices/device-passwords.ts';
 
 const config = loadConfig();
 const signIn = signInSettings(config);
@@ -120,6 +121,17 @@ const app = await buildApp({
     members: createMembersService(lib),
     redeem: (accountId, code) => redeemLibraryInvite(pool, accountId, code),
     publicUrl: signIn.publicUrl,
+  },
+  devices: {
+    devicePasswords: createDevicePasswordService(lib),
+    dav: {
+      db: lib,
+      blob,
+      verify: (id, secret) => verifyDevicePassword(pool, id, secret),
+      inLibrary: (grant, fn) => withLibrary(pool, grant.libraryId, grant.accountId, fn),
+      enqueue: async (uploadId) =>
+        void (await boss.send(Queues.ingestUpload, libraryJob({ uploadId }))),
+    },
   },
   photosDirHost: config.PHOTOS_DIR_HOST,
   logger: { level: config.LOG_LEVEL },

@@ -30,7 +30,8 @@ const inB = <T>(fn: () => Promise<T>) => withLibrary(app.pool, OTHER_LIBRARY_ID,
  */
 const INSTALLATION_TABLES = ['app_meta', 'backup_runs', 'identities', 'server_actions', 'sessions'];
 /** Account data, with policies of their own (migration accounts): see test/db/accounts.test.ts. */
-const ACCOUNT_TABLES = ['accounts', 'libraries', 'memberships'];
+// device_passwords: each account sees only its own (policies on account_id; ADR-0011, D11.4).
+const ACCOUNT_TABLES = ['accounts', 'libraries', 'memberships', 'device_passwords'];
 
 const a = libraryFixture(lib, metadata);
 const b = libraryFixture(lib, metadata);

@@ -44,6 +44,16 @@ const app = await buildApp({
     missing: { list: unused, backupAge: unused, forget: unused },
     duplicates: { list: unused, all: unused },
   },
+  devices: {
+    devicePasswords: new Proxy({}, { get: () => unused }) as never,
+    dav: {
+      db: new Proxy({}, { get: () => unused }) as never,
+      blob: new Proxy({}, { get: () => unused }) as never,
+      verify: unused,
+      inLibrary: unused,
+      enqueue: unused,
+    },
+  },
   members: {
     members: new Proxy({}, { get: () => unused }) as never,
     redeem: unused,

@@ -142,7 +142,7 @@ export async function registerAuth(root: FastifyInstance, opts: AuthOptions): Pr
     // Unmatched routes fall through to the 404 handler.
     if (!req.routeOptions.url) return;
     const access = req.routeOptions.config.access ?? 'account';
-    if (access === 'public') return;
+    if (access === 'public' || access === 'device') return;
     if (access === 'viewer-code') {
       const vt = req.cookies[VIEWER_SESSION_COOKIE];
       const resolved = vt ? await opts.sessions.resolve(vt) : null;

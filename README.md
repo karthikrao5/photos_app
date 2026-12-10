@@ -34,7 +34,7 @@ Open http://localhost:8080 and create an account (see [Sign-in](#sign-in) for th
 
 - **Object storage** (ADR-0012, D12.5) holds everything the app keeps outside the database: uploaded originals, thumbnails and previews, and database backups (in their own bucket). The app containers have read-only filesystems and an in-memory `/tmp`. By default it's the bundled SeaweedFS, in the `storagedata` volume: **uploaded originals may exist nowhere else, so keep that volume on reliable disks and back it up.** For another S3-compatible service (AWS S3, Cloudflare R2, Backblaze B2, …), remove `storage` from `COMPOSE_PROFILES` and set `S3_ENDPOINT` (empty for AWS), `S3_REGION`, `S3_BUCKET`, the keys and `S3_FORCE_PATH_STYLE`; `BACKUP_S3_*` default to the same service with bucket `photos-backups`, and can point at another one. The migrate step creates the buckets with versioning on (`storage:init`).
 - **Indexed folders** (ADR-0012, D12.1) are bind-mounted read-only under `/photos` (ADR-0002, D2.1); point `PHOTOS_DIR` at an empty folder if you only upload. Each folder is attached to one library with `libraries:attach-folder`; its admins scan it from Settings. `cli status` warns if the mount is writable, and the library shows a banner if its folder is unreachable. Files must be readable by uid 1000.
-- **Uploads** (ADR-0012) are stored in object storage, then processed into the Inbox. Videos are kept and counted but not shown yet; other files are refused. Uploads that fail processing keep their original, show a banner, and can be retried in Settings. Storage use counts each uploaded original once per library, against the library's quota (`DEFAULT_LIBRARY_QUOTA`, `libraries:quota`); admins and editors see it in Settings, with a banner at 90%. Phone backup over WebDAV is described in its own section.
+- **Uploads** (ADR-0012) are stored in object storage, then processed into the Inbox. Videos are kept and counted but not shown yet; other files are refused. Uploads that fail processing keep their original, show a banner, and can be retried in Settings. Storage use counts each uploaded original once per library, against the library's quota (`DEFAULT_LIBRARY_QUOTA`, `libraries:quota`); admins and editors see it in Settings, with a banner at 90%. Phone backup is described in [Phone backup](#phone-backup).
 - **Scanning** (ADR-0002): admins start a scan from Settings → Photos folder (or the empty library's home page). Scans are resumable (pause, resume, survive restarts), skip unchanged files, and handle moves, edits, duplicates and missing files without losing curation. JPEG, HEIC and PNG are indexed; other files are counted and ignored. If the folder looks unmounted (empty or unreadable), the scan refuses to run instead of marking everything missing.
 - **Browsing** (ADR-0005, D5.3): the home page is a timeline of the whole library by capture day, newest first, with undated photos last, a month/year scrubber, and a thumbnail size slider. The viewer steps with ← →, closes with Esc, shows info with `i`, swipes on phones, and loads the original only when asked. HEIC originals are shown as a converted JPEG.
 - **Curation** (ADR-0003, D4.4): press `i` in the viewer for the detail panel. Title, caption, tags, people, favorite, reject, date (exact or approximate: day, month, season, year, decade), time zone and location are editable in place. Overridden values show what the file says and can be reverted. Every change is recorded; recent changes can be undone from the toast or the item's history. Settings → Library sets the default time zone and which hemisphere's seasons to use.
@@ -77,6 +77,27 @@ Decisions are in [ADR-0010](docs/adr/0010-multi-user-service-and-library-tenancy
 
 - **Sessions** are stored in Postgres. A device stays signed in until it signs out, or after 30 days without use. The account menu has "Sign out all devices".
 - **Behind a proxy:** `TRUST_PROXY` (default: private networks) decides whose `X-Forwarded-*` headers are trusted. Those headers supply the client IP for rate limits and HTTPS detection for `Secure` cookies.
+
+## Phone backup
+
+Phones back up over WebDAV (ADR-0012, D12.3) with a backup app, signing in with a **device password** (ADR-0011, D11.4). A device password can only add photos to one library: it can't browse, download, change or delete anything, and it can't sign in to the web app.
+
+1. **Create a device password:** Account → Phone backup. Give it the device's name and pick the library (one where you're an editor or admin). The server address, username and password are shown **once**; if you lose the password, revoke it and create another.
+2. **Set up the app.** With [PhotoSync](https://www.photosync-app.com/) on iOS or Android:
+   - Settings → Configure → **WebDAV** → add a server: the host from the server address (with HTTPS on if your address starts with `https`), path `/dav/`, and the username and password.
+   - Under the transfer settings, send **originals** (not "most compatible" JPEG conversions), keep the directory structure as you like, and choose what to do with videos.
+   - Turn on **Autotransfer** with the triggers you want (when the app opens, at a location, when charging, or in the background on iOS's schedule).
+3. **Photos arrive in the Inbox.** Each device uploads into its own folder (Folders → Uploads → the device's name). Re-sent files are accepted without change, and a file whose content the library already has adds no new photo (D12.3).
+
+**What to expect**
+
+- **Deleting photos on the phone never deletes them here.** Deletes, overwrites, moves and renames are refused, so a backup app set to mirror or sync can't remove anything. Reading files back is refused too (upload only).
+- **iOS limits background work**: backups run when iOS lets the app run. Opening the app, or a charging trigger, catches up.
+- **Videos** and the video half of Live Photos are stored and count against the library's storage, but aren't shown yet (D12.6). HEIC photos are kept as they are.
+- **Storage:** when a library is full, uploads get `507 Insufficient Storage`; the app retries later.
+- **Uploads are streamed** to object storage, so file size is limited only by storage (up to 50 GB a file). A dropped connection restarts that file.
+- **Other apps** that upload over WebDAV work too: PhotoSync, Documents by Readdle, FolderSync and Autosync on Android, and `rclone` (`type = webdav`, `vendor = other`). Apps must be able to upload without reading files back.
+- **Revoking** a device password (Account → Phone backup) stops it at once. It also stops working when the account is disabled or is no longer an editor or admin of the library.
 
 ## Sharing
 

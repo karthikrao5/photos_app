@@ -8,9 +8,17 @@ import type { MemberRole } from '@photos/shared';
  *   D13.1). Under /api/libraries/:libraryId a route without an access value is
  *   `library:admin`, and elsewhere `account`, so a forgotten value fails safe.
  * - `viewer-code`: a share-code viewer (ADR-0009 D9.3–D9.5), only under /api/public/s.
+ * - `device`: a backup app with a device password (ADR-0011, D11.4), only under /dav; the
+ *   WebDAV routes check it themselves on every request (src/dav/webdav.ts).
  */
 export type RouteAccess =
-  'public' | 'account' | 'library:viewer' | 'library:editor' | 'library:admin' | 'viewer-code';
+  | 'public'
+  | 'account'
+  | 'library:viewer'
+  | 'library:editor'
+  | 'library:admin'
+  | 'viewer-code'
+  | 'device';
 
 const RANK: Record<MemberRole, number> = { viewer: 0, editor: 1, admin: 2 };
 
