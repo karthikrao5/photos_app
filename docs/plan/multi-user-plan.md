@@ -52,7 +52,7 @@ These questions came up while planning. Each has a default so the run doesn't st
 | M6 | D12.6 (keep videos the app can't show yet) is Proposed | **Build it.** Refusing videos makes backup apps retry forever, and losing a phone's videos is worse than storing them. They're hidden and counted against the quota. |
 | M7 | Where do generated thumbnails and previews live? | **Local `DATA_DIR` by default, in every deployment** (disposable, D7.2). `DERIVED_STORAGE=s3` is optional, for running several API replicas. |
 | M8 | WebDAV details (D12.3, D11.4: upload-only) | GET of file contents is refused, while PROPFIND and HEAD are allowed so apps can skip files they've sent. LOCK/UNLOCK are accepted as no-ops for clients that insist on them. The username is the device password's public ID. |
-| M9 | Existing single-owner installs | The migration puts all existing data into one approved library named "Photos". The owner signs in once through the identity provider, then runs `cli libraries:assign-admin <library> <email>`. Existing share codes keep working. |
+| M9 | Existing installs and data | **None to carry.** The app has never been deployed and holds no data worth keeping. Migrations add columns as `NOT NULL` with no backfill, no data is moved, and there is no upgrade command. Reset the dev and smoke databases (`pnpm db:down -v`, `pnpm db:up`) whenever a migration needs it. |
 | M10 | How the server operator learns of pending libraries (open in ADR-0010) | **A log line** at creation, plus `cli libraries:pending`. No notifications. |
 | M11 | Default quota | `DEFAULT_LIBRARY_QUOTA`, e.g. `200GB`. Empty means unlimited. It's applied when a library is approved. Over quota, WebDAV answers `507 Insufficient Storage`. |
 | M12 | "Editors and viewers see full-resolution views but can't download files" (D13.1) | **Non-admins get a generated full-size rendering** (`full` derivative: WebP, metadata stripped, served `inline`), never the original bytes. **Admins get a "Download original" action** (`attachment`). A browser can always save an image on screen; the rule is that no original bytes and no download feature reach non-admins. |
@@ -181,14 +181,13 @@ These questions came up while planning. Each has a default so the run doesn't st
 
 ## Chunk 13: Libraries and database-enforced isolation
 
-**ADRs:** D10.1, D10.2 (data model only), D10.5. Behavior for the existing owner doesn't change. This chunk is deployable on its own.
+**ADRs:** D10.1, D10.2 (data model only), D10.5. The single-owner sign-in keeps working until chunk 14, so this chunk is deployable on its own.
 
 **Scope**
 
 - **`libraries` table:** `(id, name, status pending|approved, created_by_account_id null, quota_bytes null, used_bytes default 0, created_at, approved_at)`.
 - **Migration:**
-  - Creates one approved library named "Photos" (M9).
-  - Adds `library_id` to every tenant table and backfills it, then sets `NOT NULL`.
+  - Adds `library_id NOT NULL` to every tenant table. There's no data to backfill (M9).
   - Makes unique keys composite: tags and people `(library_id, name_key)`, `folders (library_id, path)`, `files (library_id, path)`, derivatives primary key `(library_id, content_hash, kind)`, settings primary key `(library_id, key)`.
   - Rebuilds the listing and count indexes with `library_id` leading.
 - **Row-level security** as in [the architecture section](#tenant-tables-and-row-level-security):
@@ -200,9 +199,9 @@ These questions came up while planning. Each has a default so the run doesn't st
   - Every service is refactored to take the scoped transaction.
   - Library routes move under `/api/libraries/:libraryId` (M1).
   - The worker and scanner take `libraryId`, and scan singletons are per library.
-- **Generated files** move to `derived/<libraryId>/...`. An idempotent step in `migrate` moves existing files.
+- **Generated files** are written under `derived/<libraryId>/...`.
 - **Share codes:** viewer sessions run in the invite's library scope.
-- **Interim access:** the single owner is treated as admin of every approved library. Chunk 14 replaces this.
+- **Interim access:** first-run setup also creates one approved library, and the single owner is treated as its admin. Chunk 14 replaces both.
 - **Web:** pages move to `/l/[libraryId]/...` behind `LibraryProvider`, and `/` redirects to the one library.
 - **`seed:perf`:** takes `--library`. With `--second-library N` it also seeds another library.
 
@@ -231,7 +230,7 @@ These questions came up while planning. Each has a default so the run doesn't st
   - `identities(issuer, subject, account_id, created_at)`, unique on `(issuer, subject)`.
   - `memberships(library_id, account_id, role admin|editor|viewer, joined_at)`, primary key `(library_id, account_id)`.
   - `sessions`: `kind` becomes `account | viewer`, with `account_id`.
-  - `edit_operations.account_id` (null for earlier entries).
+  - `edit_operations.account_id NOT NULL`.
 - **Sign-in with `openid-client`** (authorization code with PKCE):
   - **Config:**
     - `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `PUBLIC_URL`. The callback is `${PUBLIC_URL}/api/auth/callback`.
@@ -260,7 +259,6 @@ These questions came up while planning. Each has a default so the run doesn't st
   - `libraries:quota <id> <size|unlimited>`.
   - `accounts:disable <email>` and `accounts:enable <email>`. Disabling deletes the account's sessions.
   - `accounts:relink <email> --issuer <url> --subject <sub>`.
-  - `libraries:assign-admin <id> <email>`, for upgrades (M9).
   - No command prints library contents.
 - **Dev and tests:**
   - **Dex** runs in the dev compose project and in the smoke stack. It's served through Caddy at `/dex`, so its issuer matches the browser's origin, and the API uses `OIDC_BACKCHANNEL_URL=http://dex:5556`.
@@ -270,7 +268,7 @@ These questions came up while planning. Each has a default so the run doesn't st
   - `proxy.ts` sends signed-out visitors to `/signin`, which has "Sign in" and "Create account" buttons.
   - The top bar gets an account menu.
   - Role-aware controls.
-- **Docs:** the README's sign-in section (Dex for trying the app, Auth0 for hosting) and its upgrade steps (M9). Update `docs/authentication-and-authorization.md` only if behavior differs.
+- **Docs:** the README's sign-in section (Dex for trying the app, Auth0 for hosting). Update `docs/authentication-and-authorization.md` only if behavior differs.
 
 **Tests**
 
@@ -281,7 +279,7 @@ These questions came up while planning. Each has a default so the run doesn't st
   - The `route-roles.ts` test.
   - A viewer gets 403 on an editor route and an editor gets 403 on an admin route, for one route of each kind.
   - Non-admins get `full` but never `original`.
-- **Server commands:** a test for each one (approve, decline, quota, disable, relink, assign-admin), against the database.
+- **Server commands:** a test for each one (approve, decline, quota, disable, relink), against the database.
 - **Playwright:** sign up as a new Dex user, create a library, see pending, approve with the CLI from the test, land in the empty library as admin.
 
 ## Chunk 15: Members, library invites and leaving
@@ -314,7 +312,7 @@ These questions came up while planning. Each has a default so the run doesn't st
   - Every library with its role, and a Leave button with a confirmation dialog. For the last admin the button is disabled, with the explanation (D13.3).
   - Sign out everywhere.
   - The device passwords section arrives in chunk 17.
-- **History:** shows who made each change. Earlier entries show "Before accounts".
+- **History:** shows who made each change.
 - **Library switcher** and `last_library_id`.
 
 **Tests**
@@ -334,7 +332,6 @@ These questions came up while planning. Each has a default so the run doesn't st
 - **Sources:** `sources(id, library_id, kind upload|folder, name, root_path null, created_at)`.
   - Approving a library creates its `upload` source.
   - `cli libraries:attach-folder <id> <path>` attaches a folder below `PHOTOS_SOURCE_DIR` to one library (D12.1). A folder can't be attached to two libraries.
-  - The migration turns the existing photos folder into a folder source of the "Photos" library.
   - `files` gets `source_id`, and uniqueness becomes `(source_id, path)`.
 - **Folders view:** each source is a top-level folder. The upload source is named "Uploads" (D12.1).
 - **Blob stores** as in [the architecture section](#storage).
