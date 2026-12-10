@@ -24,8 +24,24 @@ const Env = z.object({
     .string()
     .optional()
     .transform((v) => (v ? v : undefined)),
-  /** The owner's originals. Mounted read-only; the app never writes here (ADR-0002, D2.1). */
+  /**
+   * The originals folder (ADR-0014): photos already on the server, indexed in place, and with
+   * ORIGINALS_STORE=folder, uploaded originals under PHOTOS_UPLOADS_DIR. The app never changes
+   * a file there; it only adds uploads (D14.2).
+   */
   PHOTOS_SOURCE_DIR: z.string().min(1).default('/photos'),
+  /**
+   * Where uploaded originals are kept (D14.1): `folder` (the uploads folder in the originals
+   * folder) or `s3` (the main bucket). Generated images and backups are always in object
+   * storage (D14.3).
+   */
+  ORIGINALS_STORE: z.enum(['folder', 's3']).default('s3'),
+  /** The uploads folder's name inside the originals folder, with a folder per library. */
+  PHOTOS_UPLOADS_DIR: z
+    .string()
+    .min(1)
+    .regex(/^[^/\\.][^/\\]*$/, 'a single folder name, not hidden')
+    .default('Uploads'),
   /** The photos folder's path on the host, for the Empty trash export (D4.6). Optional. */
   PHOTOS_DIR_HOST: z
     .string()
@@ -125,11 +141,15 @@ const Env = z.object({
   TRUST_PROXY: z.string().default('loopback,linklocal,uniquelocal'),
   BACKUP_SCHEDULE: z.string().min(1).default('0 3 * * *'),
   /**
-   * How uploaded originals are protected (ADR-0012, D12.7): `versioning` on the main bucket
-   * (checked after each backup and hourly), `copy` to the backup bucket after each database backup, or `external`
-   * (replication the operator runs elsewhere; not verified by the app).
+   * How uploaded originals are protected (ADR-0012, D12.7; ADR-0014, D14.5): `versioning` on the
+   * main bucket (checked after each backup and hourly; s3 only), `copy` to the backup bucket
+   * after each database backup, or `external` (replication the operator runs elsewhere; not
+   * verified by the app). Defaults to `versioning` with s3 and `copy` with folder.
    */
-  ORIGINALS_PROTECTION: z.enum(['versioning', 'copy', 'external']).default('versioning'),
+  ORIGINALS_PROTECTION: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.enum(['versioning', 'copy', 'external']).optional(),
+  ),
   BACKUP_RETENTION_DAYS: z.coerce.number().int().min(1).default(14),
   /** Timezone for the backup schedule. */
   TZ: z.string().default('UTC'),
@@ -139,7 +159,10 @@ const Env = z.object({
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
 });
 
-export type Config = z.infer<typeof Env>;
+type ParsedEnv = z.infer<typeof Env>;
+export type Config = Omit<ParsedEnv, 'ORIGINALS_PROTECTION'> & {
+  ORIGINALS_PROTECTION: 'versioning' | 'copy' | 'external';
+};
 
 const UNITS: Record<string, number> = {
   B: 1,
@@ -226,5 +249,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!parsed.success) {
     throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
   }
-  return parsed.data;
+  const c = parsed.data;
+  const protection =
+    c.ORIGINALS_PROTECTION ?? (c.ORIGINALS_STORE === 'folder' ? 'copy' : 'versioning');
+  if (c.ORIGINALS_STORE === 'folder' && protection === 'versioning') {
+    throw new Error(
+      'Invalid configuration:\nORIGINALS_PROTECTION=versioning needs ORIGINALS_STORE=s3: originals in the folder are protected with copy or external (ADR-0014, D14.5).',
+    );
+  }
+  return { ...c, ORIGINALS_PROTECTION: protection };
 }

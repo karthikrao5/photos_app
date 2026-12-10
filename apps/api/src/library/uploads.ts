@@ -4,7 +4,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { currentLibraryId } from '../db/scope.ts';
 import { files, uploads } from '../db/schema.ts';
-import { type BlobStore, keys } from '../storage/blob-store.ts';
+import type { OriginalStore } from '../storage/original-store.ts';
 import { refreshEffective } from './effective.ts';
 import type { MetadataReader } from './extract.ts';
 import { sniffFormat } from './formats.ts';
@@ -43,6 +43,53 @@ export function normalizeUploadPath(raw: string): string | null {
   return parts.join('/');
 }
 
+/**
+ * Whether a file of `length` bytes at `path` would go over the library's quota, checked before
+ * receiving it. A path already stored is let through: same content adds nothing.
+ */
+export async function exceedsQuota(db: Db, rawPath: string, length: number): Promise<boolean> {
+  const rel = normalizeUploadPath(rawPath);
+  const r = (
+    await db.execute<{ room: number | null; taken: boolean }>(
+      sql`select (l.quota_bytes - l.used_bytes)::float8 as room,
+            exists (select 1 from uploads u join sources s on s.id = u.source_id
+                    where s.kind = 'upload' and u.path = ${rel ?? ''}) as taken
+          from libraries l where l.id = current_setting('app.library_id')::uuid`,
+    )
+  ).rows[0];
+  return !!r && r.room !== null && !r.taken && length > r.room;
+}
+
+/**
+ * For resuming an upload (ADR-0014, D14.4): which paths already hold a file of that size
+ * (`stored`: not sent again) and which hold a different one (`taken`: would be refused).
+ */
+export async function storedPaths(
+  db: Db,
+  files: { path: string; size: number }[],
+): Promise<{ stored: string[]; taken: string[] }> {
+  const wanted = new Map<string, { path: string; size: number }>();
+  for (const f of files) {
+    const rel = normalizeUploadPath(f.path);
+    if (rel) wanted.set(rel, f);
+  }
+  if (!wanted.size) return { stored: [], taken: [] };
+  const rows = (
+    await db.execute<{ path: string; size: number }>(
+      sql`select u.path, u.size::float8 as size from uploads u join sources s on s.id = u.source_id
+          where s.kind = 'upload'
+            and u.path in (select jsonb_array_elements_text(${JSON.stringify([...wanted.keys()])}::jsonb))`,
+    )
+  ).rows;
+  const stored: string[] = [];
+  const taken: string[] = [];
+  for (const r of rows) {
+    const f = wanted.get(r.path)!;
+    (r.size === f.size ? stored : taken).push(f.path);
+  }
+  return { stored, taken };
+}
+
 /** ISO base media files (mov, mp4, m4v, 3gp) have `ftyp` at offset 4; raw HEVC a start code. */
 function looksLikeVideo(ext: string, head: Buffer): boolean {
   if (ext === 'hevc')
@@ -61,7 +108,8 @@ export interface AcceptedUpload {
 
 export interface UploadDeps {
   db: Db;
-  blob: BlobStore;
+  /** Where originals are kept (ADR-0014, D14.1). */
+  store: OriginalStore;
   /** Queues processing of an accepted photo. */
   enqueue: (uploadId: string) => Promise<void>;
 }
@@ -72,7 +120,7 @@ export interface UploadDeps {
  * Storage use only grows for content the library doesn't hold yet (D10.4).
  */
 export async function acceptUpload(
-  { db, blob, enqueue }: UploadDeps,
+  { db, store, enqueue }: UploadDeps,
   input: { path: string; body: Readable },
 ): Promise<AcceptedUpload> {
   const rel = normalizeUploadPath(input.path);
@@ -92,7 +140,7 @@ export async function acceptUpload(
   }
   const libraryId = currentLibraryId();
 
-  const staged = await blob.putStaged(input.body);
+  const staged = await store.stage(input.body);
   let promoted = false;
   try {
     const ext = path.extname(rel).slice(1).toLowerCase();
@@ -109,9 +157,13 @@ export async function acceptUpload(
       );
     }
     const result = await db.transaction(async (tx) => {
-      // One upload of given content at a time, so storage use is counted once.
+      // One upload of given content at a time, so storage use is counted once; one per path, so
+      // two files can't both claim it (in the originals folder a path is a file, D14.2).
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtextextended(${`${libraryId}:${staged.sha256}`}, 0))`,
+      );
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`${libraryId}:path:${rel}`}, 0))`,
       );
       const [taken] = await tx
         .select({ id: uploads.id, hash: uploads.contentHash, kind: uploads.kind })
@@ -136,8 +188,17 @@ export async function acceptUpload(
           throw new UploadRefused('quota', 'This library has no storage left for this file.');
         }
       }
-      await blob.promote(staged.key, keys.original(libraryId, staged.sha256));
+      // Stored for good before the row exists; a failed insert leaves an original that a retry
+      // of the same file finds in place ('exists'), never a row without its original.
+      const placed = await store.commit(staged, {
+        libraryId,
+        contentHash: staged.sha256,
+        path: rel,
+      });
       promoted = true;
+      if (placed === 'conflict') {
+        throw new UploadRefused('exists', 'A different file is already stored at that path.');
+      }
       const [row] = await tx
         .insert(uploads)
         .values({
@@ -160,7 +221,7 @@ export async function acceptUpload(
     }
     throw err;
   } finally {
-    if (!promoted) await blob.remove(staged.key).catch(() => {});
+    if (!promoted) await store.discard(staged).catch(() => {});
   }
 }
 

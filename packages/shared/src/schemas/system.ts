@@ -11,7 +11,8 @@ export type CheckStatus = z.infer<typeof CheckStatus>;
 
 /**
  * Readiness and deployment sanity checks, shown on the owner's status page.
- * `source.writable` must be false: originals are mounted read-only (ADR-0002, D2.1).
+ * `source.writable` must be true when uploads go to the originals folder (ADR-0014, D14.2), and
+ * false otherwise: then nothing writes there.
  */
 export const SystemStatusResponse = z.object({
   status: CheckStatus,

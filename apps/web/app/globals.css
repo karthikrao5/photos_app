@@ -1847,3 +1847,29 @@ table.plain-table th {
     transition: none;
   }
 }
+
+/* ---------- Upload (ADR-0014, D14.4) ---------- */
+.drop-zone {
+  border: 2px dashed var(--border);
+  border-radius: 10px;
+  padding: 2rem 1.25rem;
+  margin: 1.5rem 0;
+  text-align: center;
+}
+.drop-zone .row {
+  justify-content: center;
+}
+.drop-zone.dragging {
+  border-color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+label.button.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.upload-problems {
+  max-height: 20rem;
+  overflow-y: auto;
+  padding-left: 1.25rem;
+  font-size: 0.9rem;
+}

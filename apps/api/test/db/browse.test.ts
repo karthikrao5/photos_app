@@ -9,6 +9,7 @@ import { createMetadataReader } from '../../src/library/extract.ts';
 import { createOriginals } from '../../src/library/originals.ts';
 import { buildTestApp } from '../helpers.ts';
 import { libraryFixture } from './library-fixture.ts';
+import { s3OriginalStore } from '../../src/storage/original-store.ts';
 
 const { db, pool } = createDb(inject('testDatabaseUrl'));
 const metadata = createMetadataReader(2);
@@ -177,7 +178,11 @@ describe('media', () => {
 
     // The photos root without the folder: as if its share weren't mounted.
     const unmounted = await signedInApp(
-      createBrowseApi(db, createOriginals(db, lib.blob, path.join(lib.root, 'gone')), lib.blob),
+      createBrowseApi(
+        db,
+        createOriginals(db, s3OriginalStore(lib.blob), path.join(lib.root, 'gone'), 'Uploads'),
+        lib.blob,
+      ),
     );
     const res = await unmounted.get(`/api/media/items/${id}/original`);
     expect(res.statusCode).toBe(503);

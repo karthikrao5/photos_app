@@ -1,6 +1,6 @@
 # ADR-0012: Uploaded originals and phone backup
 
-- **Status:** Accepted (D12.6 Proposed)
+- **Status:** Accepted (D12.6 Proposed, D12.5 superseded by ADR-0014)
 - **Date:** 2026-12-09
 
 ## Context
@@ -42,7 +42,7 @@ Supersedes the phone backup part of D1.6.
 - D2.3 (manual scanning) still applies to indexed folders.
 - The upload is safely stored before processing begins. If processing fails, the original is kept, and the failure shows in the library's status, with a way to retry.
 
-### D12.5 Everything is stored in object storage
+### D12.5 Everything is stored in object storage (Superseded by ADR-0014)
 
 - Uploaded originals, generated files and backups are all kept in **S3-compatible object storage**, such as AWS S3, Cloudflare R2, Backblaze B2 or MinIO.
 - The app's own servers **keep no files on their disks**, so replacing a server loses nothing. A home installation runs an S3-compatible store alongside the app, or uses a hosted one.

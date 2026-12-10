@@ -3,7 +3,9 @@ import { Transform } from 'node:stream';
 import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { backupRuns, serverActions } from '../db/schema.ts';
-import type { BlobStore } from '../storage/blob-store.ts';
+import type { Readable } from 'node:stream';
+import { type BlobStore, keys } from '../storage/blob-store.ts';
+import type { OriginalRef, OriginalStore } from '../storage/original-store.ts';
 import { OVERDUE_AFTER_MS } from './health.ts';
 
 /**
@@ -41,13 +43,57 @@ export interface CopyResult {
   failed: { key: string; error: string }[];
 }
 
+/** Something originals can be listed and read from, by their backup key. */
+export type OriginalsSource = Pick<BlobStore, 'list' | 'get'>;
+
+/** Every upload the database refers to, one per original (per content in object storage). */
+async function uploadRefs(db: Db, store: OriginalStore): Promise<OriginalRef[]> {
+  const rows = await db.execute<{ library_id: string; content_hash: string; path: string }>(
+    store.kind === 'folder'
+      ? sql`select s.library_id, u.content_hash, u.path from uploads u join sources s on s.id = u.source_id`
+      : sql`select distinct on (s.library_id, u.content_hash) s.library_id, u.content_hash, u.path
+            from uploads u join sources s on s.id = u.source_id`,
+  );
+  return rows.rows.map((r) => ({
+    libraryId: r.library_id,
+    contentHash: r.content_hash,
+    path: r.path,
+  }));
+}
+
+/**
+ * The originals in the originals folder, listed and read as if under their backup keys
+ * (`originals/<library>/<hh>/<sha256>`), so `copyOriginals` backs them up like objects
+ * (ADR-0014, D14.5). Same content at several paths is one backup object.
+ */
+export function folderOriginalsSource(db: Db, store: OriginalStore): OriginalsSource {
+  const byKey = new Map<string, OriginalRef>();
+  return {
+    async *list() {
+      for (const ref of await uploadRefs(db, store)) {
+        const key = keys.original(ref.libraryId, ref.contentHash);
+        if (byKey.has(key)) continue;
+        const size = await store.size(ref);
+        if (size === null) continue;
+        byKey.set(key, ref);
+        yield { key, size, lastModified: new Date(0) };
+      }
+    },
+    async get(key: string): Promise<Readable> {
+      const ref = byKey.get(key);
+      if (!ref) throw new Error(`Not listed: ${key}`);
+      return store.open(ref);
+    },
+  } as OriginalsSource;
+}
+
 /**
  * Copies originals the backup bucket doesn't have yet, under the same keys (`copy` mode). It
  * never deletes or replaces anything there; each copy is checked against the SHA-256 in its
  * key and its size. Incremental: a second run copies nothing.
  */
 export async function copyOriginals(
-  main: BlobStore,
+  main: OriginalsSource,
   backup: BlobStore,
   opts: { concurrency?: number } = {},
 ): Promise<CopyResult> {
@@ -111,6 +157,7 @@ export async function protectOriginals(
   mode: ProtectionMode,
   main: BlobStore,
   backup: BlobStore,
+  store?: OriginalStore,
 ): Promise<ProtectionOutcome> {
   let outcome: ProtectionOutcome;
   try {
@@ -129,7 +176,8 @@ export async function protectOriginals(
               detail: `versioning is ${v === 'Off' ? 'off' : 'suspended'} on bucket ${main.bucket}: uploaded originals aren't protected`,
             };
     } else {
-      const r = await copyOriginals(main, backup);
+      const from = store?.kind === 'folder' ? folderOriginalsSource(db, store) : main;
+      const r = await copyOriginals(from, backup);
       outcome = r.failed.length
         ? {
             status: 'failed',
@@ -225,25 +273,45 @@ export async function checkBackups(
 }
 
 /**
- * After a restore: every uploaded original the database refers to must exist in the main
- * bucket. Returns the keys that don't.
+ * After a restore: every uploaded original the database refers to must be in the original
+ * store. Returns the ones that aren't, as `<library>/<path>`.
  */
-export async function missingOriginals(db: Db, main: BlobStore): Promise<string[]> {
-  const refs = (
-    await db.execute<{ key: string }>(
-      sql`select distinct 'originals/' || library_id || '/' || left(content_hash, 2) || '/' || content_hash as key
-          from uploads`,
-    )
-  ).rows.map((r) => r.key);
+export async function missingOriginals(db: Db, store: OriginalStore): Promise<string[]> {
+  const refs = await uploadRefs(db, store);
   const missing: string[] = [];
   let next = 0;
   await Promise.all(
     Array.from({ length: 8 }, async () => {
       while (next < refs.length) {
-        const key = refs[next++]!;
-        if (!(await main.head(key))) missing.push(key);
+        const ref = refs[next++]!;
+        if ((await store.size(ref)) === null) missing.push(`${ref.libraryId}/${ref.path}`);
       }
     }),
   );
   return missing.sort();
+}
+
+/**
+ * `restore --originals`: brings back every uploaded original the store lacks from the backup
+ * bucket, checked against its SHA-256 before it's placed (ADR-0012 D12.7, ADR-0014 D14.5).
+ */
+export async function restoreOriginals(
+  db: Db,
+  store: OriginalStore,
+  backup: BlobStore,
+): Promise<CopyResult> {
+  const result: CopyResult = { copied: 0, bytes: 0, failed: [] };
+  for (const ref of await uploadRefs(db, store)) {
+    if ((await store.size(ref)) !== null) continue;
+    const key = keys.original(ref.libraryId, ref.contentHash);
+    try {
+      const r = await store.restore(ref, await backup.get(key));
+      if (r === 'conflict') throw new Error('a different file is in its place');
+      result.copied++;
+      result.bytes += (await store.size(ref)) ?? 0;
+    } catch (err) {
+      result.failed.push({ key: `${ref.libraryId}/${ref.path}`, error: (err as Error).message });
+    }
+  }
+  return result;
 }

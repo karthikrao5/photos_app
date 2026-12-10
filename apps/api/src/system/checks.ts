@@ -75,7 +75,7 @@ const worst = (...s: CheckStatus[]): CheckStatus =>
 
 export async function collectStatus(
   checks: SystemChecks,
-  config: Pick<Config, 'APP_VERSION' | 'PHOTOS_SOURCE_DIR'>,
+  config: Pick<Config, 'APP_VERSION' | 'PHOTOS_SOURCE_DIR' | 'ORIGINALS_STORE'>,
   now = new Date(),
 ): Promise<SystemStatusResponse> {
   const [database, source, buckets] = await Promise.all([
@@ -101,8 +101,12 @@ export async function collectStatus(
         : 'ok';
 
   // An unavailable source is an expected state (unmounted share): previews and metadata
-  // still work. A *writable* source breaks the read-only guarantee and is flagged too.
-  const sourceStatus: CheckStatus = !source.readable || source.writable ? 'degraded' : 'ok';
+  // still work. With uploads in the originals folder it must be writable (ADR-0014, D14.2);
+  // otherwise a *writable* mount is flagged, since nothing should write to it.
+  const sourceStatus: CheckStatus =
+    !source.readable || source.writable !== (config.ORIGINALS_STORE === 'folder')
+      ? 'degraded'
+      : 'ok';
   const storageStatus: CheckStatus = buckets.every((b) => b.reachable) ? 'ok' : 'error';
 
   return {

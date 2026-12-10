@@ -2,7 +2,7 @@
 
 Backups hold everything you can't recreate: curated metadata, albums, edit history, accounts, library memberships, and share invites (ADR-0007). Passwords aren't in them: people sign in through your identity provider (ADR-0011). Thumbnails and previews aren't in backups, because the app regenerates them from the originals.
 
-A restore lines up with your photos only if **the same object storage (or the originals copied back from the backup bucket) and the same photos root are available**. Uploaded originals live in object storage and are not in the database dump; items are matched to files by source, path and content hash (ADR-0002, ADR-0012).
+A restore lines up with your photos only if **the same object storage and the same photos root are available** (or the uploaded originals copied back from the backup bucket). Uploaded originals live in the main bucket or in the photos root's uploads folder (`ORIGINALS_STORE`, ADR-0014) and are not in the database dump; items are matched to files by source, path and content hash (ADR-0002, ADR-0012).
 
 ## What a backup is
 
@@ -15,7 +15,7 @@ A restore lines up with your photos only if **the same object storage (or the or
 
 ## Restore onto a fresh install
 
-1. **Install** as usual (`.env` with the same `PHOTOS_DIR` and the same object storage settings), then start only the database and storage and run migrations:
+1. **Install** as usual (`.env` with the same `PHOTOS_DIR`, `ORIGINALS_STORE` and object storage settings), then start only the database and storage and run migrations:
    ```sh
    docker compose up -d db storage
    docker compose run --rm migrate
@@ -27,9 +27,9 @@ A restore lines up with your photos only if **the same object storage (or the or
    ```
    The command refuses to run if the database already holds library data. Pass `--force` only if you really mean to replace it. It restores in a single transaction, so a failed restore changes nothing, and then it applies any migrations newer than the backup. A dump file on disk works too: mount it into the container and pass its path.
 
-   **If the main bucket lost its originals** and you use `ORIGINALS_PROTECTION=copy`, add `--originals`: it copies them back from the backup bucket, checking each against its SHA-256. With `versioning`, restore the objects' earlier versions with your provider's tools first.
+   **If uploaded originals were lost** (the main bucket, or the uploads folder with `ORIGINALS_STORE=folder`) and you use `ORIGINALS_PROTECTION=copy`, add `--originals`: it copies the missing ones back from the backup bucket, checking each against its SHA-256, and never replaces a file that's there. With `versioning`, restore the objects' earlier versions with your provider's tools first.
 
-   Either way, the command then checks that **every uploaded original the database refers to exists** in the main bucket, lists any that don't, and fails if so.
+   Either way, the command then checks that **every uploaded original the database refers to exists** where uploads are kept, lists any that don't, and fails if so.
 3. **Start everything:**
    ```sh
    docker compose up -d

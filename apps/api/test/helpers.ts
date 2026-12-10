@@ -298,11 +298,16 @@ export async function buildTestApp(
       missing: { list: unavailable, backupAge: unavailable, forget: unavailable },
       duplicates: { list: unavailable, all: unavailable },
     },
+    uploads: overrides.uploads ?? {
+      db: new Proxy({}, { get: () => unavailable }) as never,
+      store: new Proxy({}, { get: () => unavailable }) as never,
+      enqueue: unavailable,
+    },
     devices: overrides.devices ?? {
       devicePasswords: new Proxy({}, { get: () => unavailable }) as never,
       dav: {
         db: new Proxy({}, { get: () => unavailable }) as never,
-        blob: new Proxy({}, { get: () => unavailable }) as never,
+        store: new Proxy({}, { get: () => unavailable }) as never,
         verify: async () => null,
         inLibrary: (_grant, fn) => fn(),
         enqueue: unavailable,

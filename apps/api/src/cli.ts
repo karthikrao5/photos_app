@@ -32,7 +32,8 @@ import { createBlobStore, initBuckets } from './storage/blob-store.ts';
 import { createDb, type Db } from './db/client.ts';
 import { runMigrations } from './db/migrations.ts';
 import { Queues } from './jobs/queues.ts';
-import { copyOriginals, lastProtectedAt, missingOriginals } from './backups/protection.ts';
+import { lastProtectedAt, missingOriginals, restoreOriginals } from './backups/protection.ts';
+import { originalStoreFor } from './storage/originals-config.ts';
 import { collectStatus, createSystemChecks } from './system/checks.ts';
 
 // Server commands (ADR-0011, D11.2), for whoever runs the server. Run inside a container, e.g.
@@ -232,11 +233,15 @@ const commands: Record<string, Command> = {
   },
   'libraries:attach-folder': {
     usage: 'libraries:attach-folder <library-id> <folder>',
-    help: 'Index a folder under the photos root (/photos in Docker) in one library, read-only (ADR-0012, D12.1). A library has at most one; a folder belongs to one library.',
+    help: 'Index a folder under the photos root (/photos in Docker) in one library, read-only (ADR-0012, D12.1). A library has at most one; a folder belongs to one library. The uploads folder is never indexed (ADR-0014).',
     async run({ db, config, args }) {
       const [id, folder] = positional(args);
-      const r = await attachFolder(db, need(id, this.usage), need(folder, this.usage), (rel) =>
-        createSource(path.join(config.PHOTOS_SOURCE_DIR, rel)).isAvailable(),
+      const r = await attachFolder(
+        db,
+        need(id, this.usage),
+        need(folder, this.usage),
+        (rel) => createSource(path.join(config.PHOTOS_SOURCE_DIR, rel)).isAvailable(),
+        config.PHOTOS_UPLOADS_DIR,
       );
       console.log(
         `Attached "${r.path || '/'}" to "${r.name}". Its admins can scan it from Settings.`,
@@ -282,7 +287,7 @@ const commands: Record<string, Command> = {
   },
   restore: {
     usage: 'restore <backup> [--force] [--originals]',
-    help: 'Restore a backup (a dump name from backup:list, or a dump file) over this database, then apply migrations (ADR-0012, D12.7). Refuses if libraries already hold data, unless --force. --originals also copies uploaded originals back from the backup bucket (ORIGINALS_PROTECTION=copy). Then checks that every uploaded original exists, and fails if any is missing. See docs/operations/restore.md.',
+    help: 'Restore a backup (a dump name from backup:list, or a dump file) over this database, then apply migrations (ADR-0012, D12.7). Refuses if libraries already hold data, unless --force. --originals also copies uploaded originals back from the backup bucket (ORIGINALS_PROTECTION=copy) into the bucket or the uploads folder (ADR-0014). Then checks that every uploaded original exists, and fails if any is missing. See docs/operations/restore.md.',
     async run({ db, config, args }) {
       const file = need(positional(args)[0], this.usage);
       if (!flag(args, 'force') && !(await isLibraryEmpty(db))) {
@@ -292,23 +297,27 @@ const commands: Record<string, Command> = {
         );
       }
       console.log(`Restoring ${path.basename(file)} …`);
-      const main = createBlobStore(storageSettings(config));
+      const store = originalStoreFor(config, createBlobStore(storageSettings(config)));
       const backups = createBlobStore(backupStorageSettings(config));
+      const where =
+        store.kind === 'folder'
+          ? `the uploads folder (${config.PHOTOS_UPLOADS_DIR})`
+          : `bucket ${createBlobStore(storageSettings(config)).bucket}`;
       await restoreBackup(config, backups, file);
       await runMigrations(db);
       await forgetGeneratedImages(db);
       console.log('Database restored.');
       if (flag(args, 'originals')) {
-        console.log(`Copying uploaded originals from ${backups.bucket} to ${main.bucket} …`);
-        const r = await copyOriginals(backups, main);
+        console.log(`Copying uploaded originals from ${backups.bucket} to ${where} …`);
+        const r = await restoreOriginals(db, store, backups);
         console.log(`  ${r.copied} copied (${(r.bytes / 1e6).toFixed(1)} MB)`);
         for (const f of r.failed.slice(0, 20)) console.error(`  ✗ ${f.key}: ${f.error}`);
       }
-      const missing = await missingOriginals(db, main);
+      const missing = await missingOriginals(db, store);
       if (missing.length) {
         for (const k of missing.slice(0, 20)) console.error(`  missing: ${k}`);
         throw new CommandError(
-          `${missing.length} uploaded original(s) the database refers to are not in bucket ${main.bucket}. ` +
+          `${missing.length} uploaded original(s) the database refers to are not in ${where}. ` +
             (flag(args, 'originals')
               ? 'They are not in the backup bucket either.'
               : 'With ORIGINALS_PROTECTION=copy, re-run with --originals; with versioning, restore the objects’ earlier versions in the bucket.'),
@@ -344,7 +353,15 @@ const commands: Record<string, Command> = {
       line(
         'photos root',
         s.source.status,
-        `${s.source.path}: ${s.source.readable ? 'readable' : 'not readable'}${s.source.writable ? ', WRITABLE (should be read-only)' : ', read-only'}`,
+        `${s.source.path}: ${s.source.readable ? 'readable' : 'not readable'}${
+          config.ORIGINALS_STORE === 'folder'
+            ? s.source.writable
+              ? `, writable: uploads go to ${config.PHOTOS_UPLOADS_DIR}/`
+              : ', READ-ONLY (uploads need it writable: ORIGINALS_STORE=folder)'
+            : s.source.writable
+              ? ', WRITABLE (should be read-only: uploads are in object storage)'
+              : ', read-only'
+        }`,
       );
       line(
         'storage',

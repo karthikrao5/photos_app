@@ -30,6 +30,8 @@ import { memberRoutes, type MembersDeps, redeemRoutes } from './routes/members.t
 import { DAV_METHODS, type DavDeps, davRoutes } from './dav/webdav.ts';
 import type { DevicePasswordService } from './devices/device-passwords.ts';
 import { devicePasswordRoutes } from './routes/device-passwords.ts';
+import { uploadRoutes } from './routes/uploads.ts';
+import type { UploadDeps } from './library/uploads.ts';
 import { systemRoutes, type SystemRoutesOptions } from './routes/system.ts';
 
 export interface AppDeps extends SystemRoutesOptions {
@@ -45,6 +47,8 @@ export interface AppDeps extends SystemRoutesOptions {
   maintenance: MaintenanceApi;
   share: ShareDeps;
   members: MembersDeps;
+  /** Uploading files and folders from the browser (ADR-0014, D14.4). */
+  uploads: UploadDeps;
   /** Phone backup (ADR-0011 D11.4, ADR-0012 D12.3); left out in tests that don't need it. */
   devices?: { devicePasswords: DevicePasswordService; dav: DavDeps };
   /** The photos folder's path on the host, for the Empty trash export (D4.6). */
@@ -140,6 +144,7 @@ export async function buildApp(deps: AppDeps) {
         health: deps.libraryHealth,
       });
       await lib.register(libraryRoutes, { library: deps.library });
+      await lib.register(uploadRoutes, { uploads: deps.uploads });
       await lib.register(browseRoutes, { browse: deps.browse, photosDirHost: deps.photosDirHost });
       await lib.register(mediaRoutes, { browse: deps.browse });
       await lib.register(editRoutes, { curation: deps.curation });

@@ -11,6 +11,7 @@ import { runScan } from '../../src/library/scanner.ts';
 import { createOriginals } from '../../src/library/originals.ts';
 import { createSource } from '../../src/library/source.ts';
 import { testStores } from './storage.ts';
+import { s3OriginalStore } from '../../src/storage/original-store.ts';
 
 export interface PhotoExif {
   taken?: string;
@@ -31,7 +32,7 @@ export function libraryFixture(db: Db, metadata: MetadataReader) {
     root: '',
     sourceId: '',
     blob,
-    originals: createOriginals(db, blob, os.tmpdir()),
+    originals: createOriginals(db, s3OriginalStore(blob), os.tmpdir(), 'Uploads'),
     async setup() {
       await db.execute(
         sql`truncate items, files, folders, extracted_metadata, scan_runs, scan_entries, file_events, derivatives, uploads cascade`,
@@ -58,7 +59,7 @@ export function libraryFixture(db: Db, metadata: MetadataReader) {
         })
         .returning({ id: sources.id });
       ctx.sourceId = src!.id;
-      ctx.originals = createOriginals(db, blob, os.tmpdir());
+      ctx.originals = createOriginals(db, s3OriginalStore(blob), os.tmpdir(), 'Uploads');
     },
     async teardown() {
       await rm(ctx.root, { recursive: true, force: true });

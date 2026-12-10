@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { collectStatus, type SystemChecks, WORKER_STALE_AFTER_MS } from '../src/system/checks.ts';
 import { buildTestApp } from './helpers.ts';
 
-const config = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos' };
+const config = {
+  APP_VERSION: 'test',
+  PHOTOS_SOURCE_DIR: '/photos',
+  ORIGINALS_STORE: 's3' as const,
+};
 const now = new Date('2026-12-08T12:00:00Z');
 
 function fakeChecks(overrides: Partial<SystemChecks> = {}): SystemChecks {
@@ -26,7 +30,19 @@ describe('collectStatus', () => {
     expect(s.source).toMatchObject({ status: 'ok', readable: true, writable: false });
   });
 
-  it('flags a writable source mount (ADR-0002, D2.1)', async () => {
+  it('with uploads in the originals folder, wants it writable (ADR-0014, D14.2)', async () => {
+    const folder = { ...config, ORIGINALS_STORE: 'folder' as const };
+    const rw = await collectStatus(
+      fakeChecks({ pathAccess: async () => ({ readable: true, writable: true }) }),
+      folder,
+      now,
+    );
+    expect(rw.source.status).toBe('ok');
+    const ro = await collectStatus(fakeChecks(), folder, now);
+    expect(ro.source.status).toBe('degraded');
+  });
+
+  it('flags a writable source mount when uploads are in the bucket', async () => {
     const s = await collectStatus(
       fakeChecks({ pathAccess: async () => ({ readable: true, writable: true }) }),
       config,

@@ -189,9 +189,16 @@ export async function attachFolder(
   libraryId: string,
   rawPath: string,
   readable: (rel: string) => Promise<boolean>,
+  /** The uploads folder's name in the photos root: never indexed (ADR-0014, D14.2). */
+  uploadsDir = 'Uploads',
 ) {
   const rel = normalizeFolderPath(rawPath);
   if (rel === null) throw new CommandError('The folder must be inside the photos root.');
+  if (rel === uploadsDir || rel.startsWith(`${uploadsDir}/`)) {
+    throw new CommandError(
+      `"${rel}" is the uploads folder, where uploaded originals are kept: it can't be indexed.`,
+    );
+  }
   const [lib] = await db
     .select({ name: libraries.name, status: libraries.status })
     .from(libraries)

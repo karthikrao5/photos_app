@@ -23,6 +23,7 @@ import { createMetadataReader } from './library/extract.ts';
 import { createOriginals } from './library/originals.ts';
 import { processUpload } from './library/uploads.ts';
 import { createBlobStore } from './storage/blob-store.ts';
+import { originalStoreFor } from './storage/originals-config.ts';
 import { checkBackups, protectOriginals, recordProtection } from './backups/protection.ts';
 
 // Background worker: runs from the same image as the API with a different command, so it can
@@ -36,7 +37,8 @@ const lib = scopedDb();
 const boss = await startBoss(config.DATABASE_URL, 'worker');
 const blob = createBlobStore(storageSettings(config));
 const backupBlob = createBlobStore(backupStorageSettings(config));
-const originals = createOriginals(lib, blob, config.PHOTOS_SOURCE_DIR);
+const store = originalStoreFor(config, blob);
+const originals = createOriginals(lib, store, config.PHOTOS_SOURCE_DIR, config.PHOTOS_UPLOADS_DIR);
 
 // Heartbeat, shown on the status page.
 await boss.work(Queues.heartbeat, async () => {
@@ -65,7 +67,13 @@ await boss.work<{ trigger?: BackupTrigger }>(Queues.backup, async ([job]) => {
   if (run.status === 'succeeded') {
     console.log(`backup ${run.fileName} written (${run.sizeBytes} bytes); pruned ${pruned.length}`);
     // Then uploaded originals (ADR-0012, D12.7).
-    const p = await protectOriginals(admin.db, config.ORIGINALS_PROTECTION, blob, backupBlob);
+    const p = await protectOriginals(
+      admin.db,
+      config.ORIGINALS_PROTECTION,
+      blob,
+      backupBlob,
+      store,
+    );
     await recordProtection(admin.db, run.id, p);
     (p.status === 'failed' ? console.error : console.log)(`originals: ${p.status}: ${p.detail}`);
   } else {

@@ -14,6 +14,7 @@ import { createCurationApi } from './library/curation.ts';
 import { getSettings } from './library/settings.ts';
 import { createOriginals } from './library/originals.ts';
 import { createBlobStore } from './storage/blob-store.ts';
+import { originalStoreFor } from './storage/originals-config.ts';
 import { sql } from 'drizzle-orm';
 import { createHmac } from 'node:crypto';
 import { createAccountStore } from './auth/accounts.ts';
@@ -48,7 +49,13 @@ export async function buildServerApp(
   const libraries = createLibrariesService(lib);
   const checks = createSystemChecks(db);
   const blob = createBlobStore(storageSettings(config));
-  const originals = createOriginals(lib, blob, config.PHOTOS_SOURCE_DIR);
+  const store = originalStoreFor(config, blob);
+  const originals = createOriginals(
+    lib,
+    store,
+    config.PHOTOS_SOURCE_DIR,
+    config.PHOTOS_UPLOADS_DIR,
+  );
   const browse = createBrowseApi(
     lib,
     originals,
@@ -56,6 +63,8 @@ export async function buildServerApp(
     async () => (await getSettings(lib, config.TZ)).defaultTimeZone,
   );
   const invites = createInviteService(lib);
+  const enqueueUpload = async (uploadId: string) =>
+    void (await boss.send(Queues.ingestUpload, libraryJob({ uploadId })));
 
   return buildApp({
     inLibrary: (libraryId, accountId, fn) => withLibrary(pool, libraryId, accountId, fn),
@@ -109,6 +118,7 @@ export async function buildServerApp(
       inAccount: (accountId, fn) => withAccount(pool, accountId, fn),
     },
     library: createLibraryApi(lib, boss, blob),
+    uploads: { db: lib, store, enqueue: enqueueUpload },
     browse,
     curation: createCurationApi(lib, config.TZ),
     organize: {
@@ -138,11 +148,10 @@ export async function buildServerApp(
       devicePasswords: createDevicePasswordService(lib),
       dav: {
         db: lib,
-        blob,
+        store,
         verify: (id, secret) => verifyDevicePassword(pool, id, secret),
         inLibrary: (grant, fn) => withLibrary(pool, grant.libraryId, grant.accountId, fn),
-        enqueue: async (uploadId) =>
-          void (await boss.send(Queues.ingestUpload, libraryJob({ uploadId }))),
+        enqueue: enqueueUpload,
       },
     },
     photosDirHost: config.PHOTOS_DIR_HOST,

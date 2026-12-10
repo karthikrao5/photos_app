@@ -10,10 +10,11 @@ One machine running Docker Compose, with the bundled Postgres and object storage
 
 1. `cp .env.example .env`, then set:
    - `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`: long random values (`openssl rand -hex 24`).
-   - `PHOTOS_DIR`: the folder of photos already on the server, mounted read-only. An empty folder if you only upload.
+   - `PHOTOS_DIR`: the folder of photos already on the server. An empty folder if you only upload.
+   - To keep uploads on that disk too, next to your photos (ADR-0014): `ORIGINALS_STORE=folder` and `PHOTOS_MOUNT=rw`. They go to `Uploads/<library id>/` in it, folder structure kept; the app only ever adds files there. Without it they go to the bucket and the folder is mounted read-only.
    - `SITE_ADDRESS=photos.example.com` and `PUBLIC_URL=https://photos.example.com`, with the name pointing at the server and ports 80 and 443 forwarded to `HTTP_PORT` and `HTTPS_PORT` (set them to `80` and `443`): Caddy gets a certificate on its own. Behind another proxy, keep `SITE_ADDRESS=:80`.
    - The `OIDC_*` settings (see [Auth0](#auth0)).
-   - `ORIGINALS_PROTECTION=copy`, with `BACKUP_S3_*` pointing at a second machine or a cloud bucket. The bundled storage keeps uploaded originals in one Docker volume on one disk; `versioning` protects against deletion, not against losing that disk.
+   - `ORIGINALS_PROTECTION=copy` (the default with `ORIGINALS_STORE=folder`), with `BACKUP_S3_*` pointing at a second machine or a cloud bucket. Uploaded originals otherwise live on one disk; `versioning` protects against deletion, not against losing that disk.
 2. `docker compose up -d --build`
 3. Sign in, ask for a library, and approve it: `docker compose exec api node dist/cli.js actions`, then `libraries:approve <id>`. To index `PHOTOS_DIR`, `libraries:attach-folder <id> /`.
 4. Check `docker compose exec api node dist/cli.js status` from cron or your monitoring: it reports open server actions, such as a failed backup.

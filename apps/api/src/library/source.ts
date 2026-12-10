@@ -4,10 +4,11 @@ import { open, opendir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
- * The ONLY module that touches the owner's photos folder, and it can only read (ADR-0002, D2.1).
- * Files are opened with flag 'r' and nothing here can write, rename or delete. A test
- * (test/readonly-guard.test.ts) keeps it that way and keeps other modules from reaching the
- * folder directly. The deployment also mounts the folder read-only.
+ * Reads indexed folders in the originals folder, and can only read (ADR-0014, D14.2). Files are
+ * opened with flag 'r' and nothing here can write, rename or delete. A test
+ * (test/readonly-guard.test.ts) keeps it that way. The one module that adds files to the
+ * originals folder is storage/original-store.ts, and only inside the uploads folder, which an
+ * indexed folder never lists (`exclude`).
  */
 export interface Source {
   readonly root: string;
@@ -31,8 +32,9 @@ const SKIP = new Set([
 ]);
 export const isSkippedName = (name: string) => name.startsWith('.') || SKIP.has(name);
 
-export function createSource(root: string): Source {
+export function createSource(root: string, opts: { exclude?: string } = {}): Source {
   const base = path.resolve(root);
+  const excluded = opts.exclude ? path.resolve(opts.exclude) : null;
   const absolute = (rel: string) => {
     const abs = path.resolve(base, rel);
     if (abs !== base && !abs.startsWith(base + path.sep)) {
@@ -57,7 +59,12 @@ export function createSource(root: string): Source {
     },
     stat: (rel) => stat(absolute(rel)),
     async *list(rel) {
-      for await (const entry of await opendir(absolute(rel))) yield entry;
+      const dir = absolute(rel);
+      for await (const entry of await opendir(dir)) {
+        // The uploads folder is never part of an indexed folder (D14.2).
+        if (excluded && path.join(dir, entry.name) === excluded) continue;
+        yield entry;
+      }
     },
     async readHead(rel, bytes) {
       const fh = await open(absolute(rel), 'r');

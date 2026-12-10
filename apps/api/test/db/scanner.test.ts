@@ -27,6 +27,7 @@ import { createMetadataReader } from '../../src/library/extract.ts';
 import { runScan, type ScanDeps } from '../../src/library/scanner.ts';
 import { createScanControl } from '../../src/library/scans.ts';
 import { createSource, type Source } from '../../src/library/source.ts';
+import { s3OriginalStore } from '../../src/storage/original-store.ts';
 
 const { db, pool } = createDb(inject('testDatabaseUrl'));
 const metadata = createMetadataReader(2);
@@ -51,7 +52,7 @@ beforeEach(async () => {
     .values({ kind: 'folder', name: 'Photos', rootPath: path.basename(root) })
     .returning({ id: sources.id });
   sourceId = src!.id;
-  originals = createOriginals(db, blob, os.tmpdir());
+  originals = createOriginals(db, s3OriginalStore(blob), os.tmpdir(), 'Uploads');
 });
 afterEach(async () => {
   await chmod(root, 0o755).catch(() => {});

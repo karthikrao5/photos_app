@@ -14,6 +14,7 @@ import { startBoss } from '../src/jobs/client.ts';
 import { libraryJob } from '../src/jobs/library-jobs.ts';
 import { Queues } from '../src/jobs/queues.ts';
 import { acceptUpload, UploadRefused } from '../src/library/uploads.ts';
+import { originalStoreFor } from '../src/storage/originals-config.ts';
 import { createBlobStore } from '../src/storage/blob-store.ts';
 import { pickLibrary } from './library-arg.ts';
 
@@ -28,7 +29,7 @@ if (!files.length) {
 }
 const { pool } = createDb(config.DATABASE_URL);
 const boss = await startBoss(config.DATABASE_URL, 'api');
-const blob = createBlobStore(storageSettings(config));
+const store = originalStoreFor(config, createBlobStore(storageSettings(config)));
 const db = scopedDb();
 let failed = 0;
 for (const file of files) {
@@ -37,7 +38,7 @@ for (const file of files) {
       acceptUpload(
         {
           db,
-          blob,
+          store,
           enqueue: async (uploadId) =>
             void (await boss.send(Queues.ingestUpload, libraryJob({ uploadId }))),
         },

@@ -12,6 +12,7 @@ import {
 } from '../../src/backups/protection.ts';
 import { createDb } from '../../src/db/client.ts';
 import { createBlobStore, initBuckets, keys, s3Client } from '../../src/storage/blob-store.ts';
+import { s3OriginalStore } from '../../src/storage/original-store.ts';
 import { TEST_LIBRARY_ID } from './ids.ts';
 import { testS3 } from './storage.ts';
 
@@ -166,9 +167,9 @@ describe('restore check', () => {
       values (${TEST_LIBRARY_ID}, ${src}, ${`r/${present}.jpg`}, ${present}, 1, 'jpeg', 'photo', 'done'),
              (${TEST_LIBRARY_ID}, ${src}, ${`r/${absent}.jpg`}, ${absent}, 1, 'jpeg', 'photo', 'done')`);
     try {
-      const missing = await missingOriginals(owner.db, main);
-      expect(missing).toContain(keys.original(TEST_LIBRARY_ID, absent));
-      expect(missing).not.toContain(keys.original(TEST_LIBRARY_ID, present));
+      const missing = await missingOriginals(owner.db, s3OriginalStore(main));
+      expect(missing).toContain(`${TEST_LIBRARY_ID}/r/${absent}.jpg`);
+      expect(missing).not.toContain(`${TEST_LIBRARY_ID}/r/${present}.jpg`);
     } finally {
       await owner.db.execute(sql`delete from uploads where path like 'r/%'`);
     }

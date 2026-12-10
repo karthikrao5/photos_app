@@ -22,6 +22,7 @@ import {
 import { keys } from '../../src/storage/blob-store.ts';
 import { OTHER_LIBRARY_ID, TEST_LIBRARY_ID } from './ids.ts';
 import { testStores } from './storage.ts';
+import { s3OriginalStore } from '../../src/storage/original-store.ts';
 
 /**
  * Uploads (ADR-0012 D12.3–D12.6) and quotas (ADR-0010 D10.4), as the app role in each
@@ -31,13 +32,14 @@ const owner = createDb(inject('testDatabaseUrl'));
 const app = createDb(inject('appTestDatabaseUrl'));
 const lib = scopedDb();
 const { blob } = testStores();
+const store = s3OriginalStore(blob);
 const metadata = createMetadataReader(2);
-const originals = createOriginals(lib, blob, os.tmpdir());
+const originals = createOriginals(lib, store, os.tmpdir(), 'Uploads');
 const inA = <T>(fn: () => Promise<T>) => withLibrary(app.pool, TEST_LIBRARY_ID, null, fn);
 const inB = <T>(fn: () => Promise<T>) => withLibrary(app.pool, OTHER_LIBRARY_ID, null, fn);
 
 let queued: string[] = [];
-const deps = { db: lib, blob, enqueue: async (id: string) => void queued.push(id) };
+const deps = { db: lib, store, enqueue: async (id: string) => void queued.push(id) };
 const processDeps = (reader: MetadataReader = metadata) => ({
   db: lib,
   originals,

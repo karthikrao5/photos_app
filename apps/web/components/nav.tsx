@@ -16,6 +16,7 @@ import {
   PhotosIcon,
   SettingsIcon,
   TrashIcon,
+  UploadIcon,
 } from './icons';
 import { useLibraryVersion } from './toasts';
 
@@ -70,6 +71,7 @@ export function NavLinks() {
       {editor && link('/inbox', 'Inbox', <InboxIcon />, counts?.inbox ?? 0)}
       {link('/albums', 'Albums', <AlbumIcon size={18} />)}
       {link('/folders', 'Folders', <FolderIcon size={18} />)}
+      {editor && link('/upload', 'Upload', <UploadIcon />)}
       {editor && link('/trash', 'Trash', <TrashIcon />, counts?.trash)}
       {editor && !!counts?.missing && link('/missing', 'Missing', <MissingIcon />, counts.missing)}
       {link('/settings', 'Settings', <SettingsIcon />)}

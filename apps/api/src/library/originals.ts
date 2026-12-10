@@ -7,7 +7,7 @@ import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { type BlobStore, keys } from '../storage/blob-store.ts';
+import type { OriginalStore } from '../storage/original-store.ts';
 import { createSource, type Source } from './source.ts';
 
 /** A file's original, wherever it lives (ADR-0012, D12.1). */
@@ -42,11 +42,16 @@ export interface Originals {
 }
 
 /**
- * Uploaded originals are in object storage under `originals/<library>/…/<hash>`; folder
- * originals are read, read-only, through source.ts. Source rows never change once created, so
- * they're cached by id.
+ * Uploaded originals are in the original store (ADR-0014, D14.1); indexed folder originals are
+ * read, read-only, through source.ts, never listing the uploads folder. Source rows never change
+ * once created, so they're cached by id.
  */
-export function createOriginals(db: Db, blob: BlobStore, photosRoot: string): Originals {
+export function createOriginals(
+  db: Db,
+  store: OriginalStore,
+  photosRoot: string,
+  uploadsDir: string,
+): Originals {
   const rows = new Map<string, SourceRow>();
   const folderSources = new Map<string, Source>();
 
@@ -68,12 +73,18 @@ export function createOriginals(db: Db, blob: BlobStore, photosRoot: string): Or
   const folderSource = (s: SourceRow): Source => {
     let src = folderSources.get(s.id);
     if (!src) {
-      src = createSource(path.join(photosRoot, s.rootPath!));
+      src = createSource(path.join(photosRoot, s.rootPath!), {
+        exclude: path.join(photosRoot, uploadsDir),
+      });
       folderSources.set(s.id, src);
     }
     return src;
   };
-  const objectKey = (s: SourceRow, f: FileRef) => keys.original(s.libraryId, f.contentHash);
+  const ref = (s: SourceRow, f: FileRef) => ({
+    libraryId: s.libraryId,
+    contentHash: f.contentHash,
+    path: f.path,
+  });
   const currentSource = async (kind: 'upload' | 'folder') => {
     const r = await db.execute<{ id: string }>(
       sql`select id from sources
@@ -86,7 +97,7 @@ export function createOriginals(db: Db, blob: BlobStore, photosRoot: string): Or
     async open(f, range) {
       const s = await sourceRow(f.sourceId);
       if (s.kind === 'folder') return folderSource(s).openRead(f.path, range);
-      return blob.get(objectKey(s, f), range);
+      return store.open(ref(s, f), range);
     },
 
     async size(f) {
@@ -98,7 +109,7 @@ export function createOriginals(db: Db, blob: BlobStore, photosRoot: string): Or
           return null;
         }
       }
-      return (await blob.head(objectKey(s, f)))?.size ?? null;
+      return store.size(ref(s, f));
     },
 
     async localPath(f) {
@@ -106,10 +117,12 @@ export function createOriginals(db: Db, blob: BlobStore, photosRoot: string): Or
       if (s.kind === 'folder') {
         return { path: folderSource(s).absolute(f.path), cleanup: async () => {} };
       }
+      const onDisk = store.diskPath(ref(s, f));
+      if (onDisk) return { path: onDisk, cleanup: async () => {} };
       const ext = path.extname(f.path) || `.${f.format}`;
       const tmp = path.join(tmpdir(), `photos-${randomUUID()}${ext}`);
       try {
-        await pipeline(await blob.get(objectKey(s, f)), createWriteStream(tmp, { flags: 'wx' }));
+        await pipeline(await store.open(ref(s, f)), createWriteStream(tmp, { flags: 'wx' }));
       } catch (err) {
         await rm(tmp, { force: true });
         throw err;

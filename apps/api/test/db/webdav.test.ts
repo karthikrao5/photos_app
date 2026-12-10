@@ -17,6 +17,7 @@ import {
 } from '../../src/devices/device-passwords.ts';
 import { buildTestApp } from '../helpers.ts';
 import { testStores } from './storage.ts';
+import { s3OriginalStore } from '../../src/storage/original-store.ts';
 
 /**
  * Phone backup (ADR-0011 D11.4, ADR-0012 D12.3; plan M8): device passwords and the WebDAV
@@ -38,7 +39,7 @@ const built = await buildTestApp({
     devicePasswords: service,
     dav: {
       db: lib,
-      blob,
+      store: s3OriginalStore(blob),
       verify: (id, secret) => verifyDevicePassword(appDb.pool, id, secret),
       inLibrary: (g, fn) => withLibrary(appDb.pool, g.libraryId, g.accountId, fn),
       enqueue: async (id) => void queued.push(id),

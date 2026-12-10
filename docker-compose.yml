@@ -50,7 +50,12 @@ x-api-env: &api-env
   # Storage quota of each approved library, e.g. 200GB; empty means unlimited (D10.4).
   DEFAULT_LIBRARY_QUOTA: ${DEFAULT_LIBRARY_QUOTA:-}
   BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 3 * * *}
-  ORIGINALS_PROTECTION: ${ORIGINALS_PROTECTION:-versioning}
+  # Where uploaded originals go (ADR-0014, D14.1): s3 (the main bucket) or folder (Uploads/ in
+  # the photos root, which then must be mounted rw: PHOTOS_MOUNT=rw).
+  ORIGINALS_STORE: ${ORIGINALS_STORE:-s3}
+  PHOTOS_UPLOADS_DIR: ${PHOTOS_UPLOADS_DIR:-Uploads}
+  # Empty: versioning with s3, copy with folder.
+  ORIGINALS_PROTECTION: ${ORIGINALS_PROTECTION:-}
   # Proxies whose X-Forwarded-* headers are trusted (client IP, HTTPS): Caddy on the compose network.
   TRUST_PROXY: ${TRUST_PROXY:-loopback,linklocal,uniquelocal}
   WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
@@ -60,11 +65,11 @@ x-api-env: &api-env
   # Share invites and viewer pages (ADR-0009 D9.3–D9.5). Off by default; see the README.
   SHARING_ENABLED: ${SHARING_ENABLED:-false}
 
-# Indexed folders live under the photos root, which is mounted read-only: the app must never be
-# able to modify them (ADR-0002, D2.1). Folders are attached to libraries with a server command.
-# Without one, point PHOTOS_DIR at an empty folder.
+# The photos root (ADR-0014): indexed folders, attached to libraries with a server command, and
+# with ORIGINALS_STORE=folder, uploads in its Uploads/ folder. The app never changes a file there
+# (D14.2). It's mounted read-only unless uploads go there: then PHOTOS_MOUNT=rw.
 x-app-volumes: &app-volumes
-  - ${PHOTOS_DIR:?set PHOTOS_DIR in .env to the photos root (an empty folder if you only upload)}:/photos:ro
+  - ${PHOTOS_DIR:?set PHOTOS_DIR in .env to the photos root (an empty folder if you only upload)}:/photos:${PHOTOS_MOUNT:-ro}
 
 # Nothing is written to the container's filesystem; tools that need a file (metadata reading,
 # HEIC decoding) use an in-memory /tmp.

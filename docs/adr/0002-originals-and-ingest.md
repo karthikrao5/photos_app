@@ -1,6 +1,6 @@
 # ADR-0002: Originals are read-only; ingest by indexing in place
 
-- **Status:** Accepted (D2.7 superseded by ADR-0012)
+- **Status:** Accepted (D2.7 superseded by ADR-0012, D2.1 superseded by ADR-0014)
 - **Date:** 2026-11-29
 
 ## Context
@@ -13,7 +13,7 @@ Files can change on the drive between scans: added, moved, renamed, edited, dupl
 
 ## Decisions
 
-### D2.1 Originals are never modified
+### D2.1 Originals are never modified (Superseded by ADR-0014)
 
 - The source is **read-only**. The app never writes, renames, moves or deletes files there, and never embeds metadata into them.
 - The deployment enforces this by giving the app read-only access to the source.

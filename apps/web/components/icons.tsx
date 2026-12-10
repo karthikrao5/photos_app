@@ -122,3 +122,13 @@ export function SidebarToggleIcon({ collapsed, size }: { collapsed: boolean; siz
     </Svg>
   );
 }
+
+export function UploadIcon({ size = 18 }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <path d="M12 15V4" />
+      <path d="m7 9 5-5 5 5" />
+      <path d="M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4" />
+    </Svg>
+  );
+}

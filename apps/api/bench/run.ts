@@ -15,6 +15,7 @@ import { createSessionStore } from '../src/auth/sessions.ts';
 import { createDb } from '../src/db/client.ts';
 import { createBrowseApi } from '../src/library/browse.ts';
 import { createCurationApi } from '../src/library/curation.ts';
+import { originalStoreFor } from '../src/storage/originals-config.ts';
 import { createOriginals } from '../src/library/originals.ts';
 import { createBlobStore } from '../src/storage/blob-store.ts';
 import { adminDatabaseUrl, loadConfig, storageSettings } from '../src/config.ts';
@@ -34,7 +35,12 @@ await admin.pool.end();
 if (!library.adminAccountId) throw new Error(`Library "${library.name}" has no admin.`);
 const lib = scopedDb();
 const blob = createBlobStore(storageSettings(config));
-const originals = createOriginals(lib, blob, config.PHOTOS_SOURCE_DIR);
+const originals = createOriginals(
+  lib,
+  originalStoreFor(config, blob),
+  config.PHOTOS_SOURCE_DIR,
+  config.PHOTOS_UPLOADS_DIR,
+);
 const inLibrary: InLibrary = (id, accountId, fn) => withLibrary(pool, id, accountId, fn);
 
 const total = (
@@ -74,6 +80,7 @@ const app = await buildApp({
   maintenance: unused,
   share: { enabled: false, invites: unused, sessions, browse: unused, redeem: unused },
   members: { members: unused, redeem: unused, publicUrl: 'http://localhost' },
+  uploads: unused,
 });
 const { token } = await sessions.create({ accountId: library.adminAccountId }, 'bench');
 const headers = {

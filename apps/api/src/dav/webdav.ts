@@ -4,8 +4,14 @@ import { sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import type { DeviceGrant } from '../devices/device-passwords.ts';
 import { ensureFolders } from '../library/ingest.ts';
-import { acceptUpload, normalizeUploadPath, UploadRefused } from '../library/uploads.ts';
-import type { BlobStore } from '../storage/blob-store.ts';
+import {
+  acceptUpload,
+  exceedsQuota,
+  normalizeUploadPath,
+  UploadRefused,
+} from '../library/uploads.ts';
+import { REFUSED_STATUS } from '../routes/uploads.ts';
+import type { OriginalStore } from '../storage/original-store.ts';
 
 /**
  * Phone backup over WebDAV (ADR-0012, D12.3; plan M8). Upload only: a device signs in with a
@@ -18,7 +24,7 @@ const ALLOW =
 
 export interface DavDeps {
   db: Db;
-  blob: BlobStore;
+  store: OriginalStore;
   verify: (id: string, secret: string) => Promise<DeviceGrant | null>;
   inLibrary: <T>(grant: DeviceGrant, fn: () => Promise<T>) => Promise<T>;
   enqueue: (uploadId: string) => Promise<void>;
@@ -298,14 +304,7 @@ export async function davRoutes(app: FastifyInstance, deps: DavDeps) {
           }
           const length = Number(req.headers['content-length']);
           if (Number.isFinite(length)) {
-            const room = (
-              await db.execute<{ room: number | null; taken: boolean }>(
-                sql`select (l.quota_bytes - l.used_bytes)::float8 as room,
-                      exists (select 1 from uploads where source_id = ${sourceId} and path = ${full}) as taken
-                    from libraries l where l.id = current_setting('app.library_id')::uuid`,
-              )
-            ).rows[0];
-            if (room && room.room !== null && !room.taken && length > room.room) {
+            if (await exceedsQuota(db, full, length)) {
               req.raw.resume();
               return reply.code(507).header('connection', 'close').send({
                 error: 'quota',
@@ -315,19 +314,14 @@ export async function davRoutes(app: FastifyInstance, deps: DavDeps) {
           }
           try {
             const r = await acceptUpload(
-              { db, blob: deps.blob, enqueue: deps.enqueue },
+              { db, store: deps.store, enqueue: deps.enqueue },
               { path: full, body: req.raw },
             );
             return reply.code(r.status === 'created' ? 201 : 204).send();
           } catch (err) {
             if (!(err instanceof UploadRefused)) throw err;
-            const code = {
-              quota: 507,
-              unsupported: 415,
-              exists: 403,
-              bad_path: 400,
-              no_source: 403,
-            }[err.reason];
+            // WebDAV clients expect 403 for a refused overwrite.
+            const code = { ...REFUSED_STATUS, exists: 403 }[err.reason];
             return reply.code(code).send({ error: err.reason, message: err.message });
           }
         }

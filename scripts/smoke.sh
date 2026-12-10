@@ -21,6 +21,9 @@ export E2E_RUN_ID="smoke$(date +%s)$RANDOM"
 
 cat >"$WORK/env" <<ENV
 PHOTOS_DIR=$WORK/photos
+# Uploads go to the originals folder (ADR-0014); the restore drill covers uploads in the bucket.
+ORIGINALS_STORE=folder
+PHOTOS_MOUNT=rw
 COMPOSE_PROFILES=db,storage
 S3_ACCESS_KEY_ID=smoke
 S3_SECRET_ACCESS_KEY=smoke-storage-secret
@@ -105,12 +108,12 @@ L="/api/libraries/$id"
 home=$(api -L -o /dev/null -w '%{http_code} %{url_effective}' "$BASE/")
 [[ $home == "200 $BASE/l/$id" ]] || fail "library page not reachable ($home)"
 
-step "Status: database, worker, object storage, read-only originals"
+step "Status: database, worker, object storage, the originals folder writable for uploads"
 wait_for "$L/status" "d['processing']=='ok' and d['folderReadable'] is True" 60
 cli status >"$WORK/status.txt" || true
 grep -q '✓ database' "$WORK/status.txt" || fail "database: $(cat "$WORK/status.txt")"
 grep -q '✓ storage .*photos: reachable, photos-backups: reachable' "$WORK/status.txt" || fail "storage: $(cat "$WORK/status.txt")"
-grep -q 'photos root .*read-only' "$WORK/status.txt" || fail "photos mount: $(cat "$WORK/status.txt")"
+grep -q 'photos root .*writable: uploads go to Uploads/' "$WORK/status.txt" || fail "photos mount: $(cat "$WORK/status.txt")"
 
 step "Nothing on server disk: the app containers' filesystems are read-only (D12.5)"
 for svc in api worker migrate; do
@@ -130,8 +133,9 @@ dumps() { cli backup:list | grep -c '^photos-.*\.dump ' || true; }
 step "Back up now (server command)"
 cli backup:run >"$WORK/backup-run.txt" 2>&1 || fail "backup:run: $(cat "$WORK/backup-run.txt")"
 [[ $(dumps) -ge 2 ]] || fail "backup:run stored no new dump"
-grep -q '^Uploaded originals: verified' "$WORK/backup-run.txt" || fail "originals: $(cat "$WORK/backup-run.txt")"
-cli backup:status | grep '^Uploaded originals: protection versioning, last protected' >/dev/null \
+# Uploads are in the originals folder: protected by copying to the backup bucket (ADR-0014, D14.5).
+grep -q '^Uploaded originals: copied' "$WORK/backup-run.txt" || fail "originals: $(cat "$WORK/backup-run.txt")"
+cli backup:status | grep '^Uploaded originals: protection copy, last protected' >/dev/null \
   || fail "backup:status: $(cli backup:status)"
 
 for f in scripts/smoke.d/*.check.sh; do [[ -e "$f" ]] && source "$f"; done
