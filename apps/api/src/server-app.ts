@@ -11,10 +11,13 @@ import { createAlbumsService, createFoldersService } from './library/albums.ts';
 import { createDuplicatesService, createMissingService } from './library/missing.ts';
 import { createBrowseApi } from './library/browse.ts';
 import { createCurationApi } from './library/curation.ts';
+import { acceptSuggestedTag, setSuggestionHidden } from './library/suggestions.ts';
 import { getSettings } from './library/settings.ts';
 import { createOriginals } from './library/originals.ts';
 import { createBlobStore } from './storage/blob-store.ts';
 import { originalStoreFor } from './storage/originals-config.ts';
+import { createModelClient } from './analysis/model-client.ts';
+import { analysisProgress, setAnalysisEnabled, startReanalysis } from './analysis/analyze.ts';
 import { sql } from 'drizzle-orm';
 import { createHmac } from 'node:crypto';
 import { createAccountStore } from './auth/accounts.ts';
@@ -50,6 +53,8 @@ export async function buildServerApp(
   const checks = createSystemChecks(db);
   const blob = createBlobStore(storageSettings(config));
   const store = originalStoreFor(config, blob);
+  const model = createModelClient(config);
+  const curation = createCurationApi(lib, config.TZ);
   const originals = createOriginals(
     lib,
     store,
@@ -119,8 +124,18 @@ export async function buildServerApp(
     },
     library: createLibraryApi(lib, boss, blob),
     uploads: { db: lib, store, enqueue: enqueueUpload },
+    analysis: {
+      service: model ? { hosting: model.hosting, model: model.model } : null,
+      progress: () => analysisProgress(lib),
+      setEnabled: (enabled) => setAnalysisEnabled(lib, boss, enabled),
+      reanalyze: () => startReanalysis(lib, boss),
+    },
     browse,
-    curation: createCurationApi(lib, config.TZ),
+    curation,
+    suggestions: {
+      accept: (selection, tag) => acceptSuggestedTag(lib, curation.edits, selection, tag),
+      setHidden: (hash, tag, hidden) => setSuggestionHidden(lib, hash, tag, hidden),
+    },
     organize: {
       albums: createAlbumsService(lib, {
         reindexAlbum: (albumId) => boss.send(Queues.searchReindex, libraryJob({ albumId })),

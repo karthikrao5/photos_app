@@ -64,6 +64,16 @@ x-api-env: &api-env
   PHOTOS_DIR_HOST: ${PHOTOS_DIR_HOST:-${PHOTOS_DIR:-}}
   # Share invites and viewer pages (ADR-0009 D9.3–D9.5). Off by default; see the README.
   SHARING_ENABLED: ${SHARING_ENABLED:-false}
+  # Photo analysis (ADR-0015): an OpenAI-compatible model service with a vision model, such as
+  # a self-hosted vLLM or Ollama, or a hosted API. Unset: photos aren't analyzed.
+  ANALYSIS_BASE_URL: ${ANALYSIS_BASE_URL:-}
+  ANALYSIS_API_KEY: ${ANALYSIS_API_KEY:-}
+  ANALYSIS_MODEL: ${ANALYSIS_MODEL:-}
+  # self-hosted or hosted: shown in each library's Settings (whether photos leave the server).
+  ANALYSIS_HOSTING: ${ANALYSIS_HOSTING:-self-hosted}
+  ANALYSIS_CONCURRENCY: ${ANALYSIS_CONCURRENCY:-2}
+  # Analyses per month of each approved library (D15.5); empty means unlimited.
+  DEFAULT_ANALYSIS_ALLOWANCE: ${DEFAULT_ANALYSIS_ALLOWANCE:-}
 
 # The photos root (ADR-0014): indexed folders, attached to libraries with a server command, and
 # with ORIGINALS_STORE=folder, uploads in its Uploads/ folder. The app never changes a file there
@@ -164,6 +174,13 @@ services:
       <<: *depends-on-db
       migrate:
         condition: service_completed_successfully
+
+  # A stand-in model service for tests (plan A2): answers deterministically, analyzes nothing.
+  fake-model:
+    <<: [*api-image, *read-only]
+    profiles: [fake-model]
+    command: ['node', 'dist/dev/fake-model.js']
+    restart: unless-stopped
 
   web:
     image: ${IMAGE_PREFIX:-photos}-web:${IMAGE_TAG:-local}

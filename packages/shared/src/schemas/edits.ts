@@ -154,7 +154,15 @@ export const ItemHistoryResponse = z.object({
 export type ItemHistoryResponse = z.infer<typeof ItemHistoryResponse>;
 
 export const NameSuggestions = z.object({
-  items: z.array(z.object({ id: z.string(), name: z.string(), count: z.number() })),
+  items: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      count: z.number(),
+      /** A suggested tag from photo analysis, not (yet) a curated one (ADR-0015, D15.3). */
+      suggested: z.boolean().optional(),
+    }),
+  ),
 });
 
 export const CuratedDate = z.object({

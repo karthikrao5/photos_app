@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { AnalysisSettings } from '@/components/analysis-settings';
 import { LibrarySettingsForm } from '@/components/library-settings';
 import { ScanPanel } from '@/components/scan-panel';
 import { UploadsPanel } from '@/components/uploads-panel';
@@ -66,6 +67,13 @@ export default async function SettingsPage({ params }: { params: Promise<{ libra
             the library’s folder don’t count.
           </p>
           <UploadsPanel />
+        </section>
+      )}
+
+      {editor && (
+        <section>
+          <h2>Photo analysis</h2>
+          <AnalysisSettings admin={admin} />
         </section>
       )}
 

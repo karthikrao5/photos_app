@@ -24,6 +24,9 @@ import { createOriginals } from './library/originals.ts';
 import { processUpload } from './library/uploads.ts';
 import { createBlobStore } from './storage/blob-store.ts';
 import { originalStoreFor } from './storage/originals-config.ts';
+import { createModelClient } from './analysis/model-client.ts';
+import { queueNewPhoto, sweepAnalysis } from './analysis/analyze.ts';
+import { analyzePhoto } from './analysis/job.ts';
 import { checkBackups, protectOriginals, recordProtection } from './backups/protection.ts';
 
 // Background worker: runs from the same image as the API with a different command, so it can
@@ -38,6 +41,7 @@ const boss = await startBoss(config.DATABASE_URL, 'worker');
 const blob = createBlobStore(storageSettings(config));
 const backupBlob = createBlobStore(backupStorageSettings(config));
 const store = originalStoreFor(config, blob);
+const model = createModelClient(config);
 const originals = createOriginals(lib, store, config.PHOTOS_SOURCE_DIR, config.PHOTOS_UPLOADS_DIR);
 
 // Heartbeat, shown on the status page.
@@ -155,8 +159,41 @@ await boss.work<{ hash: string; libraryId: string }>(
   backlog,
   inLibraryScope(pool, async (job) => {
     await generateDerivatives(lib, originals, blob, job.data.hash);
+    // A new photo's preview exists: analyze it ahead of the backlog (ADR-0015, D15.4).
+    if (model) await queueNewPhoto(lib, boss, job.data.hash);
   }),
 );
+
+// Photo analysis (ADR-0015): one model request per photo, ANALYSIS_CONCURRENCY at a time.
+const ANALYSIS_RETRIES = 3;
+await boss.work<{ hash: string; libraryId: string }>(
+  Queues.analysis,
+  // Fetch continuously with a backlog (a library's first analysis), as for thumbnails.
+  { localConcurrency: config.ANALYSIS_CONCURRENCY, burstWhenReadyExceeds: 4 },
+  async (jobs) => {
+    for (const job of jobs) {
+      const outcome = await analyzePhoto(
+        { pool, db: lib, blob, client: model },
+        job.data.libraryId,
+        job.data.hash,
+        job.retryCount >= ANALYSIS_RETRIES,
+      );
+      if (outcome === 'failed') console.error(`analysis failed for ${job.data.hash}`);
+    }
+  },
+);
+// Hourly, and on start: queue what's waiting in each library, within its allowance (D15.5).
+await boss.work(Queues.analysisSweep, async () => {
+  if (!model) return;
+  for (const { id } of (
+    await admin.db.execute<{ id: string }>(sql`select id from libraries where status = 'approved'`)
+  ).rows) {
+    const n = await withLibrary(pool, id, null, () => sweepAnalysis(lib, boss));
+    if (n) console.log(`queued analysis of ${n} photos in library ${id}`);
+  }
+});
+await boss.schedule(Queues.analysisSweep, '7 * * * *');
+await boss.send(Queues.analysisSweep, {});
 await boss.work<{ uploadId: string; libraryId: string }>(
   Queues.ingestUpload,
   backlog,

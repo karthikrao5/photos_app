@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { dropOrphanedAnalysis } from '../analysis/analyze.ts';
 import type { Db } from '../db/client.ts';
 import { editOperations } from '../db/schema.ts';
 
@@ -178,6 +179,8 @@ export function createMissingService(db: Db) {
         ).rows;
         // Cascades to files, file events, tags/people links, album memberships and history.
         await tx.execute(sql`delete from items where id = any(${idArray}::uuid[])`);
+        // Analysis results of contents no file has any more (ADR-0015, D15.4).
+        await dropOrphanedAnalysis(tx);
         const n = ids.length;
         const [op] = await tx
           .insert(editOperations)

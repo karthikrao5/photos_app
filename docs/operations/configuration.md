@@ -58,6 +58,22 @@ Every setting, as an environment variable. With Docker Compose, put them in `.en
 | `SHARING_ENABLED` | `false` | api | Share invites and their viewer pages (ADR-0009, D9.3–D9.5) |
 | `WORKER_CONCURRENCY` | `4` | worker | Parallel hashing and thumbnail generation |
 
+## Photo analysis (ADR-0015)
+
+Without `ANALYSIS_BASE_URL`, photos aren't analyzed and everything else works as usual (D15.1).
+
+| Variable | Default | Containers | What it does |
+|---|---|---|---|
+| `ANALYSIS_BASE_URL` | empty | api, worker, server commands | An OpenAI-compatible API with a vision model, up to `/v1`: a self-hosted vLLM (`http://vllm:8000/v1`) or Ollama (`http://ollama:11434/v1`), or a hosted provider |
+| `ANALYSIS_API_KEY` | empty | api, worker | Sent as a bearer token, if the service needs one |
+| `ANALYSIS_MODEL` | — | api, worker | The model name, e.g. `Qwen/Qwen2.5-VL-7B-Instruct`; required with `ANALYSIS_BASE_URL` |
+| `ANALYSIS_HOSTING` | `self-hosted` | api | `hosted` if photos leave your infrastructure; each library's Settings says which |
+| `ANALYSIS_CONCURRENCY` | `2` | worker | Model requests at a time, per worker |
+| `ANALYSIS_TIMEOUT_MS` | `120000` | worker | How long one request may take before it's retried |
+| `DEFAULT_ANALYSIS_ALLOWANCE` | empty (unlimited) | server commands | A newly approved library's analyses per month (D15.5); change one library's with `libraries:analysis-allowance` |
+
+The model sees each photo's preview scaled to 1024 px, never the original. Photos are analyzed newest first; new photos go ahead of the backlog. A photo the model can't analyze after four tries is marked as such until an admin re-analyzes the library.
+
 ## Serving
 
 | Variable | Default | Containers | What it does |

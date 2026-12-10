@@ -29,6 +29,7 @@ Things waiting for whoever runs the server are recorded as **server actions** (`
 | `libraries:approve <library-id>` | Approves a pending library: its creator becomes its admin, it gets `DEFAULT_LIBRARY_QUOTA` and an Uploads folder |
 | `libraries:decline <library-id>` | Declines a pending library: the request is removed, and its creator can ask again |
 | `libraries:quota <library-id> <size\|unlimited>` | Changes a library's storage quota (`200GB`, `1TiB`, `unlimited`). Storage use counts uploaded originals, once per content |
+| `libraries:analysis-allowance <library-id> <count\|unlimited>` | Changes a library's photo analyses per calendar month (ADR-0015, D15.5). Waiting photos are queued within the hour |
 | `libraries:attach-folder <library-id> <folder>` | Indexes a folder under the photos root (`/photos` in Docker; `/` for the whole root) in one library, read-only (ADR-0012, D12.1). A library has at most one folder, and a folder belongs to one library |
 | `accounts:disable <email\|account-id>` | Disables an account: it's signed out everywhere, its device passwords stop working, and it can't sign in |
 | `accounts:enable <email\|account-id>` | Lets a disabled account in again |

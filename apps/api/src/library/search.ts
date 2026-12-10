@@ -38,8 +38,12 @@ function filterSql(f: SearchFilter): SQL {
       const v = f.value.trim();
       switch (f.field) {
         case 'tag':
-          return sql`exists (select 1 from item_tags j join tags t on t.id = j.tag_id
-            where j.item_id = ${items.id} and lower(t.name) = ${v.toLowerCase()})`;
+          // Curated tags, and suggested tags that aren't hidden (ADR-0015, D15.3).
+          return sql`(exists (select 1 from item_tags j join tags t on t.id = j.tag_id
+              where j.item_id = ${items.id} and lower(t.name) = ${v.toLowerCase()})
+            or exists (select 1 from files f join analysis_tags s on s.content_hash = f.content_hash
+              where f.item_id = ${items.id} and f.role = 'primary'
+                and s.tag = ${v.toLowerCase()} and s.hidden_at is null))`;
         case 'person':
           return sql`exists (select 1 from item_people j join people p on p.id = j.person_id
             where j.item_id = ${items.id} and lower(p.name) = ${v.toLowerCase()})`;
@@ -59,6 +63,8 @@ function filterSql(f: SearchFilter): SQL {
           return sql`${items.effCamera} like ${contains(v)}`;
         case 'place':
           return sql`lower(${items.effPlace}) like ${contains(v)}`;
+        case 'category':
+          return sql`${items.analysisCategories} @> array[${v.toLowerCase()}]::text[]`;
       }
     }
   }
@@ -68,7 +74,8 @@ function filterSql(f: SearchFilter): SQL {
 export function searchWhere(q: SearchQuery): SQL {
   const parts: SQL[] = [sql`true`];
   for (const t of q.terms) {
-    const m = sql`${items.searchText} like ${contains(t.value)}`;
+    // Curated text, or what analysis says about the photo (ADR-0016, D16.4).
+    const m = sql`(${items.searchText} like ${contains(t.value)} or ${items.analysisText} like ${contains(t.value)})`;
     parts.push(t.negate ? sql`not (${m})` : m);
   }
   for (const f of q.filters) {

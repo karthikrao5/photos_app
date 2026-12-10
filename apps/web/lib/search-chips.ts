@@ -28,9 +28,15 @@ export function activeSuggest(
   if (/\s$/.test(text)) return null;
   const last = tokenize(text).at(-1);
   if (!last?.key) return null;
-  const field = ({ tag: 'tag', person: 'person', people: 'person', album: 'album' } as const)[
-    last.key as 'tag'
-  ];
+  const field = (
+    {
+      tag: 'tag',
+      person: 'person',
+      people: 'person',
+      album: 'album',
+      category: 'category',
+    } as const
+  )[last.key as 'tag'];
   if (!field || !SUGGEST_FIELDS.includes(field)) return null;
   return { field, prefix: last.value, raw: last.raw };
 }

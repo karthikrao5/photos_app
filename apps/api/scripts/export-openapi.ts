@@ -44,6 +44,8 @@ const app = await buildApp({
     missing: { list: unused, backupAge: unused, forget: unused },
     duplicates: { list: unused, all: unused },
   },
+  suggestions: { accept: unused, setHidden: unused },
+  analysis: { service: null, progress: unused, setEnabled: unused, reanalyze: unused },
   uploads: {
     db: new Proxy({}, { get: () => unused }) as never,
     store: new Proxy({}, { get: () => unused }) as never,

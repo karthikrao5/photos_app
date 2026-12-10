@@ -74,7 +74,12 @@ async function pendingLibrary(db: Db, libraryId: string) {
  * Approves a pending library (ADR-0010, D10.3): its creator becomes its first admin, it gets
  * the default quota (D10.4), and its server action is done.
  */
-export async function approveLibrary(db: Db, libraryId: string, defaultQuota: number | null) {
+export async function approveLibrary(
+  db: Db,
+  libraryId: string,
+  defaultQuota: number | null,
+  defaultAllowance: number | null = null,
+) {
   return db.transaction(async (tx) => {
     const lib = await pendingLibrary(tx, libraryId);
     if (!lib.createdBy) {
@@ -82,7 +87,12 @@ export async function approveLibrary(db: Db, libraryId: string, defaultQuota: nu
     }
     await tx
       .update(libraries)
-      .set({ status: 'approved', approvedAt: new Date(), quotaBytes: defaultQuota })
+      .set({
+        status: 'approved',
+        approvedAt: new Date(),
+        quotaBytes: defaultQuota,
+        analysisAllowance: defaultAllowance,
+      })
       .where(eq(libraries.id, libraryId));
     await tx
       .insert(memberships)
@@ -117,6 +127,21 @@ export async function setQuota(db: Db, libraryId: string, bytes: number | null) 
     .returning({ name: libraries.name, usedBytes: libraries.usedBytes });
   if (!lib) throw new CommandError(`No library ${libraryId}.`);
   return lib;
+}
+
+/** A library's analyses per month (ADR-0015, D15.5); null means unlimited. */
+export async function setAnalysisAllowance(db: Db, libraryId: string, count: number | null) {
+  const [lib] = await db
+    .update(libraries)
+    .set({ analysisAllowance: count })
+    .where(eq(libraries.id, libraryId))
+    .returning({ name: libraries.name });
+  if (!lib) throw new CommandError(`No library ${libraryId}.`);
+  const used = await db.execute<{ count: number }>(
+    sql`select coalesce(sum(count), 0)::int as count from analysis_usage
+        where library_id = ${libraryId} and month = date_trunc('month', now() at time zone 'utc')::date`,
+  );
+  return { name: lib.name, used: used.rows[0]?.count ?? 0 };
 }
 
 /** An account by id or email. Emails aren't unique (identities are): ambiguity is an error. */

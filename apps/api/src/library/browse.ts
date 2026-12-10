@@ -21,6 +21,7 @@ import { derivedKey, openImage } from './derive.ts';
 import type { FileRef, Originals } from './originals.ts';
 import { type ListQuery, listOrder, listWhere } from './lists.ts';
 import { type VisibilityOptions, visibleItems } from './visibility.ts';
+import { suggestionsFor } from './suggestions.ts';
 
 export type OriginalResult =
   | { ok: true; file: FileRef; size: number; format: 'jpeg' | 'png' | 'heic'; hash: string }
@@ -187,6 +188,7 @@ export function createBrowseApi(
         .where(eq(itemPeople.itemId, id))
         .orderBy(asc(sql`lower(${people.name})`));
       const zone = resolveZone(it.curTimeZone, ex?.takenOffsetMinutes ?? null, await defaultZone());
+      const suggestions = primary ? await suggestionsFor(db, primary.contentHash) : null;
       const events = await db
         .select()
         .from(fileEvents)
@@ -238,6 +240,7 @@ export function createBrowseApi(
               raw: (ex.raw ?? {}) as Record<string, unknown>,
             }
           : null,
+        suggestions,
         files: fileRows.map((f) => ({
           id: f.id,
           path: f.path,

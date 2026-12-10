@@ -79,5 +79,32 @@ export function useEdit() {
     [toast, refresh, undo],
   );
 
-  return { edit, undo };
+  /**
+   * Accepts a suggested tag for every selected photo that has it (ADR-0015, D15.3): one
+   * ordinary tag edit, undoable from the toast.
+   */
+  const acceptSuggestion = useCallback(
+    async (selection: Selection, tag: string) => {
+      const { data, error } = await api.POST('/api/suggestions/accept', {
+        body: { selection, tag },
+      });
+      if (error || !data) {
+        toast({ message: errorMessage(error), tone: 'error' });
+        return null;
+      }
+      refresh();
+      const op = data.operation;
+      if (op) {
+        const n = data.affected;
+        toast({
+          message: `${op.summary} · ${n.toLocaleString()} item${n === 1 ? '' : 's'} with the suggestion`,
+          action: { label: 'Undo', run: () => void undo(op.id) },
+        });
+      } else toast({ message: 'Already tagged' });
+      return data;
+    },
+    [toast, refresh, undo],
+  );
+
+  return { edit, undo, acceptSuggestion };
 }

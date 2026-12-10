@@ -85,6 +85,10 @@ Phones back up over WebDAV (ADR-0012, D12.3) with a backup app, signing in with 
 - **Other apps** that upload over WebDAV work too: PhotoSync, Documents by Readdle, FolderSync and Autosync on Android, and `rclone` (`type = webdav`, `vendor = other`). Apps must be able to upload without reading files back.
 - **Revoking** a device password (Account → Phone backup) stops it at once. It also stops working when the account is disabled or is no longer an editor or admin of the library.
 
+## Photo analysis
+
+With a vision model configured, every photo is described in the background: suggested tags, categories, a short description and text found in the photo (ADR-0015). Point `ANALYSIS_BASE_URL` and `ANALYSIS_MODEL` at any OpenAI-compatible service, such as a self-hosted vLLM or Ollama, or a hosted API; set `ANALYSIS_HOSTING=hosted` if photos leave your infrastructure. Each library's admin can switch analysis off in Settings, and `DEFAULT_ANALYSIS_ALLOWANCE` limits analyses per library per month. Without a model service, everything else works as usual. Settings are in [configuration.md](docs/operations/configuration.md#photo-analysis-adr-0015).
+
 ## Sharing
 
 Decisions are in [ADR-0009](docs/adr/0009-owner-sign-in-and-share-invites.md) (D9.3–D9.5, still Proposed) and [ADR-0006](docs/adr/0006-access-and-sharing.md).

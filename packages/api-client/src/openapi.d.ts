@@ -1372,6 +1372,291 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Photo analysis: the model service, progress and this month’s allowance */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            service: {
+                                /** @enum {string} */
+                                hosting: "self-hosted" | "hosted";
+                                model: string;
+                            } | null;
+                            enabled: boolean;
+                            total: number;
+                            done: number;
+                            failed: number;
+                            waiting: number;
+                            waitingForAllowance: number;
+                            allowance: {
+                                limit: number | null;
+                                used: number;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        /** Switch analysis on or off; off deletes the library’s results (accepted tags stay) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            service: {
+                                /** @enum {string} */
+                                hosting: "self-hosted" | "hosted";
+                                model: string;
+                            } | null;
+                            enabled: boolean;
+                            total: number;
+                            done: number;
+                            failed: number;
+                            waiting: number;
+                            waitingForAllowance: number;
+                            allowance: {
+                                limit: number | null;
+                                used: number;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analysis/reanalyze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Analyze every photo again with the current model, in the background */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            marked: number;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a suggested tag as a curated tag to every selected photo that has the suggestion */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        selection: {
+                            ids: string[];
+                        } | {
+                            query: {
+                                /** @enum {string} */
+                                view: "timeline" | "inbox" | "trash";
+                                showRejected?: boolean;
+                            } | {
+                                /** @enum {string} */
+                                view: "album";
+                                /** Format: uuid */
+                                albumId: string;
+                                showRejected?: boolean;
+                            } | {
+                                /** @enum {string} */
+                                view: "folder";
+                                /** Format: uuid */
+                                folderId: string;
+                                showRejected?: boolean;
+                            } | {
+                                /** @enum {string} */
+                                view: "search";
+                                q: string;
+                                showRejected?: boolean;
+                            };
+                            exclude?: string[];
+                        };
+                        tag: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            operation: {
+                                id: string;
+                                kind: string;
+                                summary: string;
+                                itemCount: number;
+                                /** Format: date-time */
+                                createdAt: string;
+                                undoOf: string | null;
+                                undoable: boolean;
+                                undone: boolean;
+                                by?: string | null;
+                            } | null;
+                            affected: number;
+                            skipped: number;
+                            withSuggestion: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/hidden": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Hide a suggested tag of a photo (or show it again); hidden ones aren’t searched */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        hash: string;
+                        tag: string;
+                        hidden: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": null;
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/timeline/index": {
         parameters: {
             query?: never;
@@ -1660,6 +1945,25 @@ export interface paths {
                                     [key: string]: unknown;
                                 };
                             }[];
+                            suggestions: {
+                                /** @enum {string} */
+                                status: "done" | "failed";
+                                model: string;
+                                /** Format: date-time */
+                                analyzedAt: string;
+                                tags: {
+                                    tag: string;
+                                    hidden: boolean;
+                                }[];
+                                categories: ("People" | "Pets" | "Food" | "Nature" | "City" | "Travel" | "Events" | "Documents" | "Screenshots" | "Receipts" | "Art" | "Other")[];
+                                description: string | null;
+                                ocrText: string | null;
+                                placeGuess: {
+                                    name: string;
+                                    /** @enum {string} */
+                                    kind: "landmark" | "city" | "region" | "country";
+                                } | null;
+                            } | null;
                         };
                     };
                 };
@@ -2427,6 +2731,7 @@ export interface paths {
                                 id: string;
                                 name: string;
                                 count: number;
+                                suggested?: boolean;
                             }[];
                         };
                     };
@@ -2472,6 +2777,7 @@ export interface paths {
                                 id: string;
                                 name: string;
                                 count: number;
+                                suggested?: boolean;
                             }[];
                         };
                     };
@@ -2493,11 +2799,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Autocomplete values for tag:, person: and album: filters (D5.4) */
+        /** Autocomplete values for tag:, person:, album: and category: filters (D16.4) */
         get: {
             parameters: {
                 query: {
-                    field: "tag" | "person" | "album";
+                    field: "tag" | "person" | "album" | "category";
                     prefix?: string;
                     limit?: number;
                 };
@@ -2518,6 +2824,7 @@ export interface paths {
                                 id: string;
                                 name: string;
                                 count: number;
+                                suggested?: boolean;
                             }[];
                         };
                     };

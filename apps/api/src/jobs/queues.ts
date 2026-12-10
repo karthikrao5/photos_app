@@ -10,6 +10,8 @@ export const Queues = {
   derive: 'derive.generate',
   searchReindex: 'search.reindex',
   ingestUpload: 'ingest.upload',
+  analysis: 'analysis.photo',
+  analysisSweep: 'analysis.sweep',
 } as const;
 
 type QueueName = (typeof Queues)[keyof typeof Queues];
@@ -34,6 +36,10 @@ const queueOptions: Record<QueueName, Omit<Queue, 'name'>> = {
   [Queues.searchReindex]: { retryLimit: 3, retryDelay: 30 },
   // Failures are recorded on the upload and retried by an admin (ADR-0012, D12.4).
   [Queues.ingestUpload]: { retryLimit: 0 },
+  // Model trouble is retried with backoff; after that the photo is recorded as failed
+  // (ADR-0015, D15.4) and tried again only by re-analysis.
+  [Queues.analysis]: { retryLimit: 3, retryDelay: 60, retryBackoff: true, expireInSeconds: 900 },
+  [Queues.analysisSweep]: { policy: 'singleton', retryLimit: 0 },
 };
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {

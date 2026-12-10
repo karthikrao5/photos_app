@@ -6,7 +6,7 @@
  * Parsing never fails: anything that isn't a valid filter is kept as plain text.
  */
 
-export type ValueField = 'tag' | 'person' | 'album' | 'folder' | 'camera' | 'place';
+export type ValueField = 'tag' | 'person' | 'album' | 'folder' | 'camera' | 'place' | 'category';
 export type Flag = 'fav' | 'rejected' | 'inbox' | 'missing' | 'undated' | 'location';
 
 export type SearchFilter =
@@ -34,6 +34,7 @@ const VALUE_FIELDS: Record<string, ValueField> = {
   folder: 'folder',
   camera: 'camera',
   place: 'place',
+  category: 'category',
 };
 
 const FLAGS: Record<string, Flag> = {
@@ -47,7 +48,7 @@ const FLAGS: Record<string, Flag> = {
 };
 
 /** Fields whose values autocomplete from existing names. */
-export const SUGGEST_FIELDS = ['tag', 'person', 'album'] as const;
+export const SUGGEST_FIELDS = ['tag', 'person', 'album', 'category'] as const;
 export type SuggestField = (typeof SUGGEST_FIELDS)[number];
 
 interface Token {

@@ -47,6 +47,8 @@ export const libraries = pgTable('libraries', {
   /** Null means unlimited (ADR-0010, D10.4). */
   quotaBytes: bigint({ mode: 'number' }),
   usedBytes: bigint({ mode: 'number' }).notNull().default(0),
+  /** Analyses per calendar month (ADR-0015, D15.5); null means unlimited. */
+  analysisAllowance: integer(),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   approvedAt: timestamp({ withTimezone: true }),
 });
@@ -389,6 +391,17 @@ export const items = pgTable(
      * (migration 0007); refreshed by the edit service, album changes and scans.
      */
     searchText: text().notNull().default(''),
+    /**
+     * What analysis says about the item's photo (ADR-0015, D15.3), lower-cased: description,
+     * text in the image and suggested tags that aren't hidden. Kept apart from curated
+     * search_text; maintained by src/library/analysis-text.ts.
+     */
+    analysisText: text().notNull().default(''),
+    /** The photo's analysis categories, lower-cased, for `category:` (D16.4). */
+    analysisCategories: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
   },
   (t) => [
     // Timeline order (D5.3): by local capture day, then by moment within the day. Undated last.
@@ -417,6 +430,8 @@ export const items = pgTable(
       .where(sql`${t.rejected} and ${t.trashedAt} is null`),
     libraryKey('items', t),
     index('items_search_trgm_idx').using('gin', t.libraryId, sql`${t.searchText} gin_trgm_ops`),
+    index('items_analysis_trgm_idx').using('gin', t.libraryId, sql`${t.analysisText} gin_trgm_ops`),
+    index('items_analysis_categories_idx').using('gin', t.libraryId, t.analysisCategories),
   ],
 );
 
@@ -913,4 +928,78 @@ export const devicePasswords = pgTable(
       .on(t.libraryId, t.folderName)
       .where(sql`revoked_at is null`),
   ],
+);
+
+/** The fixed list of analysis categories (ADR-0015, D15.2). */
+export const ANALYSIS_CATEGORIES = [
+  'People',
+  'Pets',
+  'Food',
+  'Nature',
+  'City',
+  'Travel',
+  'Events',
+  'Documents',
+  'Screenshots',
+  'Receipts',
+  'Art',
+  'Other',
+] as const;
+export const analysisCategory = pgEnum('analysis_category', ANALYSIS_CATEGORIES);
+export const analysisStatus = pgEnum('analysis_status', ['done', 'failed']);
+export const placeGuessKind = pgEnum('place_guess_kind', ['landmark', 'city', 'region', 'country']);
+
+/**
+ * What the analysis model produced for one photo content in a library (ADR-0015, D15.2):
+ * suggestions, never curated metadata (D15.3). `stale` marks results an admin asked to
+ * re-analyze (D15.7): they stay searchable until replaced.
+ */
+export const analysisResults = pgTable(
+  'analysis_results',
+  {
+    libraryId: libraryId(),
+    contentHash: text().notNull(),
+    status: analysisStatus().notNull(),
+    model: text().notNull(),
+    analyzedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    error: text(),
+    stale: boolean().notNull().default(false),
+    description: text(),
+    ocrText: text(),
+    categories: analysisCategory()
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    placeGuess: text(),
+    placeGuessKind: placeGuessKind(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.libraryId, t.contentHash] }),
+    index('analysis_results_stale_idx')
+      .on(t.libraryId)
+      .where(sql`stale`),
+  ],
+);
+
+/** Suggested tags (D15.3), normalized to lower case. Hidden ones stay hidden after re-analysis. */
+export const analysisTags = pgTable(
+  'analysis_tags',
+  {
+    libraryId: libraryId(),
+    contentHash: text().notNull(),
+    tag: text().notNull(),
+    hiddenAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.libraryId, t.contentHash, t.tag] })],
+);
+
+/** Successful analyses per library per calendar month (UTC), against its allowance (D15.5). */
+export const analysisUsage = pgTable(
+  'analysis_usage',
+  {
+    libraryId: libraryId(),
+    month: date({ mode: 'string' }).notNull(),
+    count: integer().notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.libraryId, t.month] })],
 );

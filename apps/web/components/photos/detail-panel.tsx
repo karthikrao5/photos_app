@@ -10,6 +10,7 @@ import { useEdit } from '@/lib/use-edit';
 import { useCanEdit } from '@/lib/use-media';
 import { ChipInput } from './chip-input';
 import { DateEditor } from './date-editor';
+import { Suggestions } from './suggestions';
 
 const TIME_ZONES: string[] =
   typeof Intl !== 'undefined' && 'supportedValuesOf' in Intl
@@ -76,14 +77,20 @@ function InlineText({
   label,
   multiline,
   onSave,
+  draft,
 }: {
   value: string | null;
   label: string;
   multiline?: boolean;
   onSave: (v: string | null) => void;
+  /** Text put into the editor without saving it ("Use as caption"); saved on blur or Enter. */
+  draft?: { text: string; n: number };
 }) {
   const [text, setText] = useState(value ?? '');
   useEffect(() => setText(value ?? ''), [value]);
+  useEffect(() => {
+    if (draft) setText(draft.text);
+  }, [draft]);
   const commit = () => {
     if ((text.trim() || null) !== (value ?? null)) onSave(text.trim() || null);
   };
@@ -121,10 +128,14 @@ export function DetailPanel({ d }: { d: ItemDetail }) {
   const canEdit = useCanEdit();
   const { edit, undo } = useEdit();
   const [editing, setEditing] = useState<null | 'date' | 'timeZone' | 'location'>(null);
+  const [captionDraft, setCaptionDraft] = useState<{ text: string; n: number }>();
   const ex = d.extracted;
   const c = d.curated;
   const save = (req: Parameters<typeof edit>[1]) => edit([d.id], req);
-  useEffect(() => setEditing(null), [d.id]);
+  useEffect(() => {
+    setEditing(null);
+    setCaptionDraft(undefined);
+  }, [d.id]);
 
   const history = useQuery({
     queryKey: ['item-history', d.id],
@@ -185,6 +196,7 @@ export function DetailPanel({ d }: { d: ItemDetail }) {
               label="Caption"
               multiline
               value={c.caption}
+              draft={captionDraft}
               onSave={(v) => save({ set: { caption: v } })}
             />
           ) : (
@@ -364,6 +376,12 @@ export function DetailPanel({ d }: { d: ItemDetail }) {
           </ul>
         </Field>
       </dl>
+      <Suggestions
+        d={d}
+        canEdit={canEdit}
+        onAccept={(tag) => save({ addTags: [tag] })}
+        onUseCaption={(text) => setCaptionDraft((p) => ({ text, n: (p?.n ?? 0) + 1 }))}
+      />
     </div>
   );
 }

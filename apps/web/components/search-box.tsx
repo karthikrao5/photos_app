@@ -169,7 +169,8 @@ export function SearchBox() {
                 pick(o.name);
               }}
             >
-              {o.name} <span className="muted small">{o.count}</span>
+              {o.name} {o.suggested && <span className="muted small">suggested · </span>}
+              <span className="muted small">{o.count}</span>
             </li>
           ))}
         </ul>

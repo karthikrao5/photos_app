@@ -390,8 +390,9 @@ progress {
   background: #000;
   color: #f4f4f5;
   display: grid;
-  grid-template-rows: 1fr auto;
-  grid-template-columns: 1fr auto;
+  /* minmax(0, …): the row stays the screen's height, so a tall info panel scrolls. */
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 .viewer-stage {
   position: relative;
@@ -463,6 +464,7 @@ progress {
   grid-row: 1;
   width: min(22rem, 85vw);
   overflow-y: auto;
+  min-height: 0;
   padding: 1rem 1.25rem;
   background: #111;
   border-left: 1px solid #333;
@@ -1872,4 +1874,47 @@ label.button.disabled {
   overflow-y: auto;
   padding-left: 1.25rem;
   font-size: 0.9rem;
+}
+
+/* ---------- Suggestions from photo analysis (ADR-0015, D15.3) ---------- */
+.analysis-suggestions {
+  margin-top: 1.2rem;
+  padding-top: 0.8rem;
+  border-top: 1px dashed #3f3f46;
+}
+.analysis-suggestions h4 {
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+  color: #a1a1aa;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.analysis-suggestions h4 .small {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.suggested-tags {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.suggested-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px dashed #52525b;
+  border-radius: 999px;
+  font-size: 0.85rem;
+}
+.suggested-tag.accepted {
+  border-style: solid;
+  border-color: #3f6212;
+}
+.suggested-tag.hidden {
+  opacity: 0.6;
+  margin-right: 0.35rem;
 }

@@ -116,6 +116,30 @@ const Env = z.object({
     .string()
     .optional()
     .transform((v) => (v ? v.replace(/\/+$/, '') : undefined)),
+  /**
+   * The analysis model service (ADR-0015, D15.1): any OpenAI-compatible chat-completions
+   * endpoint with a vision model. Unset means no model service: nothing is analyzed.
+   */
+  ANALYSIS_BASE_URL: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v.replace(/\/+$/, '') : undefined))
+    .pipe(z.url().optional()),
+  ANALYSIS_API_KEY: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  ANALYSIS_MODEL: z.string().default(''),
+  /** Shown in each library's Settings: whether photos leave the installation (D15.1). */
+  ANALYSIS_HOSTING: z.enum(['self-hosted', 'hosted']).default('self-hosted'),
+  /** Parallel model requests per worker. */
+  ANALYSIS_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(2),
+  ANALYSIS_TIMEOUT_MS: z.coerce.number().int().min(1000).default(120_000),
+  /** A new library's analyses per month when approved (D15.5); empty means unlimited. */
+  DEFAULT_ANALYSIS_ALLOWANCE: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.coerce.number().int().min(0).optional(),
+  ),
   /** A new library's quota when approved (ADR-0010, D10.4): e.g. 200GB. Empty means unlimited. */
   DEFAULT_LIBRARY_QUOTA: z
     .string()
@@ -252,6 +276,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const c = parsed.data;
   const protection =
     c.ORIGINALS_PROTECTION ?? (c.ORIGINALS_STORE === 'folder' ? 'copy' : 'versioning');
+  if (c.ANALYSIS_BASE_URL && !c.ANALYSIS_MODEL) {
+    throw new Error(
+      'Invalid configuration:\nANALYSIS_MODEL is required with ANALYSIS_BASE_URL (ADR-0015, D15.1).',
+    );
+  }
   if (c.ORIGINALS_STORE === 'folder' && protection === 'versioning') {
     throw new Error(
       'Invalid configuration:\nORIGINALS_PROTECTION=versioning needs ORIGINALS_STORE=s3: originals in the folder are protected with copy or external (ADR-0014, D14.5).',

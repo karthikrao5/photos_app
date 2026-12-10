@@ -10,6 +10,7 @@ import type { MetadataReader } from './extract.ts';
 import { sniffFormat } from './formats.ts';
 import { addFile, ensureFolders } from './ingest.ts';
 import type { Originals } from './originals.ts';
+import { refreshAnalysisText } from './analysis-text.ts';
 import { refreshSearchText } from './search-index.ts';
 
 /**
@@ -288,6 +289,7 @@ export async function processUpload(deps: ProcessDeps, uploadId: string): Promis
     });
     await refreshEffective(db, [itemId], await deps.defaultZone());
     await refreshSearchText(db, [itemId]);
+    await refreshAnalysisText(db, { itemIds: [itemId] });
     await deps.queueDerivatives(u.contentHash);
   } catch (err) {
     await db

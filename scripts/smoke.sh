@@ -24,7 +24,10 @@ PHOTOS_DIR=$WORK/photos
 # Uploads go to the originals folder (ADR-0014); the restore drill covers uploads in the bucket.
 ORIGINALS_STORE=folder
 PHOTOS_MOUNT=rw
-COMPOSE_PROFILES=db,storage
+COMPOSE_PROFILES=db,storage,fake-model
+# Photo analysis with the stand-in model service (plan A2).
+ANALYSIS_BASE_URL=http://fake-model:8090/v1
+ANALYSIS_MODEL=fake-vision
 S3_ACCESS_KEY_ID=smoke
 S3_SECRET_ACCESS_KEY=smoke-storage-secret
 POSTGRES_PASSWORD=smoke-test

@@ -35,3 +35,18 @@ describe('originals store settings', () => {
     );
   });
 });
+
+describe('analysis settings', () => {
+  it('has no model service by default, and needs a model name with one', () => {
+    expect(loadConfig(base).ANALYSIS_BASE_URL).toBeUndefined();
+    expect(() => loadConfig({ ...base, ANALYSIS_BASE_URL: 'http://m:8000/v1' })).toThrow(
+      /ANALYSIS_MODEL is required/,
+    );
+    const c = loadConfig({ ...base, ANALYSIS_BASE_URL: 'http://m:8000/v1/', ANALYSIS_MODEL: 'q' });
+    expect(c.ANALYSIS_BASE_URL).toBe('http://m:8000/v1');
+    expect(c.DEFAULT_ANALYSIS_ALLOWANCE).toBeUndefined();
+    expect(
+      loadConfig({ ...base, DEFAULT_ANALYSIS_ALLOWANCE: '2000' }).DEFAULT_ANALYSIS_ALLOWANCE,
+    ).toBe(2000);
+  });
+});

@@ -11,6 +11,7 @@ import {
   relinkAccount,
   setAccountDisabled,
   setQuota,
+  setAnalysisAllowance,
 } from './admin/commands.ts';
 import { backupHealth } from './backups/health.ts';
 import {
@@ -34,6 +35,7 @@ import { runMigrations } from './db/migrations.ts';
 import { Queues } from './jobs/queues.ts';
 import { lastProtectedAt, missingOriginals, restoreOriginals } from './backups/protection.ts';
 import { originalStoreFor } from './storage/originals-config.ts';
+import { createModelClient } from './analysis/model-client.ts';
 import { collectStatus, createSystemChecks } from './system/checks.ts';
 
 // Server commands (ADR-0011, D11.2), for whoever runs the server. Run inside a container, e.g.
@@ -97,9 +99,10 @@ const commands: Record<string, Command> = {
     help: 'Approve a pending library: its creator becomes its admin and it gets DEFAULT_LIBRARY_QUOTA (ADR-0010, D10.3).',
     async run({ db, config, args }) {
       const id = need(positional(args)[0], this.usage);
-      const r = await approveLibrary(db, id, config.DEFAULT_LIBRARY_QUOTA);
+      const allowance = config.DEFAULT_ANALYSIS_ALLOWANCE ?? null;
+      const r = await approveLibrary(db, id, config.DEFAULT_LIBRARY_QUOTA, allowance);
       console.log(
-        `Approved "${r.name}"; ${r.adminEmail ?? 'its creator'} is its admin. Quota: ${size(config.DEFAULT_LIBRARY_QUOTA)}.`,
+        `Approved "${r.name}"; ${r.adminEmail ?? 'its creator'} is its admin. Quota: ${size(config.DEFAULT_LIBRARY_QUOTA)}. Analyses per month: ${allowance ?? 'unlimited'}.`,
       );
     },
   },
@@ -126,6 +129,22 @@ const commands: Record<string, Command> = {
       }
       const r = await setQuota(db, id!, bytes);
       console.log(`"${r.name}": quota ${size(bytes)}, ${size(r.usedBytes)} used.`);
+    },
+  },
+  'libraries:analysis-allowance': {
+    usage: 'libraries:analysis-allowance <library-id> <count|unlimited>',
+    help: "Change a library's photo analyses per month, e.g. 2000 or unlimited (ADR-0015, D15.5).",
+    async run({ db, args }) {
+      const [id, value] = positional(args);
+      need(id && value, this.usage);
+      const count = value === 'unlimited' ? null : Number(value);
+      if (count !== null && (!Number.isInteger(count) || count < 0)) {
+        throw new CommandError(`Not a count: ${value}. Use e.g. 2000 or unlimited.`);
+      }
+      const r = await setAnalysisAllowance(db, id!, count);
+      console.log(
+        `"${r.name}": ${count ?? 'unlimited'} analyses per month, ${r.used} used this month. Waiting photos are queued within the hour.`,
+      );
     },
   },
   'accounts:disable': {
@@ -369,6 +388,14 @@ const commands: Record<string, Command> = {
         s.storage.buckets
           .map((b) => `${b.name}: ${b.reachable ? 'reachable' : 'NOT reachable'}`)
           .join(', '),
+      );
+      const model = createModelClient(config);
+      line(
+        'analysis',
+        model && !(await model.reachable()) ? 'degraded' : 'ok',
+        model
+          ? `${model.model} (${model.hosting}): ${(await model.reachable()) ? 'reachable' : 'NOT reachable'}`
+          : 'no model service configured',
       );
       line(
         'backups',

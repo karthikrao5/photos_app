@@ -4,6 +4,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { fileEvents, files, folders, scanEntries, scanRuns } from '../db/schema.ts';
 import { refreshEffective } from './effective.ts';
+import { refreshAnalysisText } from './analysis-text.ts';
 import { refreshSearchText } from './search-index.ts';
 import type { Extracted, MetadataReader } from './extract.ts';
 import { addFile, upsertExtracted } from './ingest.ts';
@@ -538,6 +539,7 @@ async function reconcile(deps: ScanDeps, runId: string, checkpoint: () => Promis
   await addCounters(db, runId, counters);
   await refreshEffective(db, [...affected], deps.defaultZone);
   await refreshSearchText(db, affected);
+  await refreshAnalysisText(db, { itemIds: [...affected] });
 }
 
 async function addCounters(db: Db, runId: string, delta: Record<string, number>) {

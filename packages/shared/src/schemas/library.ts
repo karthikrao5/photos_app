@@ -121,6 +121,38 @@ export const ItemEvent = z.object({
   details: z.record(z.string(), z.unknown()),
 });
 
+/** The analysis categories (ADR-0015, D15.2); the API's enum has the same values. */
+export const AnalysisCategory = z.enum([
+  'People',
+  'Pets',
+  'Food',
+  'Nature',
+  'City',
+  'Travel',
+  'Events',
+  'Documents',
+  'Screenshots',
+  'Receipts',
+  'Art',
+  'Other',
+]);
+
+/** What photo analysis says about an item's photo: suggestions, never curated (D15.3). */
+export const ItemSuggestions = z.object({
+  status: z.enum(['done', 'failed']),
+  model: z.string(),
+  analyzedAt: z.iso.datetime(),
+  tags: z.array(z.object({ tag: z.string(), hidden: z.boolean() })),
+  categories: z.array(AnalysisCategory),
+  description: z.string().nullable(),
+  ocrText: z.string().nullable(),
+  /** Where the model thinks the photo was taken; never the photo's location. */
+  placeGuess: z
+    .object({ name: z.string(), kind: z.enum(['landmark', 'city', 'region', 'country']) })
+    .nullable(),
+});
+export type ItemSuggestions = z.infer<typeof ItemSuggestions>;
+
 /** Everything the viewer's info panel and the detail panel show (D4.4). */
 export const ItemDetail = z.object({
   id: z.string(),
@@ -147,6 +179,8 @@ export const ItemDetail = z.object({
   extracted: ExtractedMetadata.nullable(),
   files: z.array(ItemFile),
   events: z.array(ItemEvent),
+  /** Null until the photo is analyzed, or without analysis (ADR-0015). */
+  suggestions: ItemSuggestions.nullable(),
 });
 export type ItemDetail = z.infer<typeof ItemDetail>;
 

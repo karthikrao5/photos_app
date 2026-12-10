@@ -37,7 +37,7 @@ function BulkBarInner({
 }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const { edit } = useEdit();
+  const { edit, acceptSuggestion } = useEdit();
   const [panel, setPanel] = useState<Panel>(null);
   const run = async (req: EditRequest, clearAfter = false) => {
     const res = await edit(selection, req);
@@ -63,6 +63,9 @@ function BulkBarInner({
               kind="tags"
               onAdd={(n) => run({ addTags: [n] })}
               onRemove={(n) => run({ removeTags: [n] })}
+              onAcceptSuggestion={async (n) => {
+                if (await acceptSuggestion(selection, n)) setPanel(null);
+              }}
             />
           )}
           {panel === 'person' && (
@@ -175,10 +178,13 @@ function NameAction({
   kind,
   onAdd,
   onRemove,
+  onAcceptSuggestion,
 }: {
   kind: 'tags' | 'people';
   onAdd: (name: string) => void;
   onRemove: (name: string) => void;
+  /** Tags only: add the tag to just the selected photos that have it as a suggestion. */
+  onAcceptSuggestion?: (name: string) => void;
 }) {
   const [name, setName] = useState('');
   const suggestions = useQuery({
@@ -210,12 +216,23 @@ function NameAction({
       />
       <datalist id={listId}>
         {suggestions.data?.map((s) => (
-          <option key={s.id} value={s.name} />
+          <option key={s.id} value={s.name} label={s.suggested ? 'suggested' : undefined} />
         ))}
       </datalist>
       <button type="submit" disabled={!n}>
         Add
       </button>
+      {onAcceptSuggestion && (
+        <button
+          type="button"
+          className="secondary"
+          disabled={!n}
+          title="Tag only the selected photos that have this suggestion"
+          onClick={() => onAcceptSuggestion(n)}
+        >
+          Accept suggestion
+        </button>
+      )}
       <button type="button" className="secondary" disabled={!n} onClick={() => onRemove(n)}>
         Remove
       </button>

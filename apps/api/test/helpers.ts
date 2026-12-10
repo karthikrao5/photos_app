@@ -298,6 +298,13 @@ export async function buildTestApp(
       missing: { list: unavailable, backupAge: unavailable, forget: unavailable },
       duplicates: { list: unavailable, all: unavailable },
     },
+    suggestions: overrides.suggestions ?? { accept: unavailable, setHidden: unavailable },
+    analysis: overrides.analysis ?? {
+      service: null,
+      progress: unavailable,
+      setEnabled: unavailable,
+      reanalyze: unavailable,
+    },
     uploads: overrides.uploads ?? {
       db: new Proxy({}, { get: () => unavailable }) as never,
       store: new Proxy({}, { get: () => unavailable }) as never,
