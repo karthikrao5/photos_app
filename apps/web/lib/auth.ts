@@ -30,5 +30,14 @@ export function homeLibrary(me: MeResponse): string | null {
 /** Only same-site relative paths, so ?next= can't be used as an open redirect. */
 export function safeReturnTo(next: string | string[] | undefined): string {
   const v = Array.isArray(next) ? next[0] : next;
-  return v && v.startsWith('/') && !v.startsWith('//') && !v.startsWith('/\\') ? v : '/';
+  // Browsers drop tabs and newlines and read `\` as `/` (`/\t/evil.com` leaves the site), so
+  // refuse those, then keep the path only if it resolves to the same origin.
+  if (!v || !v.startsWith('/') || /[\x00-\x1f\x7f\\]/.test(v)) return '/';
+  const base = 'http://same.invalid';
+  try {
+    const u = new URL(v, base);
+    return u.origin === base ? `${u.pathname}${u.search}${u.hash}` : '/';
+  } catch {
+    return '/';
+  }
 }

@@ -55,9 +55,8 @@ function filterSql(f: SearchFilter): SQL {
                    or lower(fo.name) = ${path}))`;
         }
         case 'camera':
-          return sql`exists (select 1 from extracted_metadata m
-            where m.file_id = ${items.primaryFileId}
-              and lower(concat_ws(' ', m.make, m.model)) like ${contains(v)})`;
+          // Copied onto the item (refreshEffective), so no join over every library's metadata.
+          return sql`${items.effCamera} like ${contains(v)}`;
         case 'place':
           return sql`lower(${items.effPlace}) like ${contains(v)}`;
       }

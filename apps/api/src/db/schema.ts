@@ -364,6 +364,8 @@ export const items = pgTable(
     effLat: doublePrecision(),
     effLon: doublePrecision(),
     effPlace: text(),
+    /** The primary file's camera, lower-cased make and model, for `camera:` searches. */
+    effCamera: text(),
 
     // Curated metadata (ADR-0003, D3.2). Written only by the edit service (library/edits.ts).
     title: text(),

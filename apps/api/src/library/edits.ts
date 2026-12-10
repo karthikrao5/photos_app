@@ -836,8 +836,13 @@ export function createEditService(db: Db, envTz: string) {
     return new Set(rows.rows.map((r) => r.undo_of));
   }
 
-  /** An item's edit history, newest first, with tag/person names resolved. */
+  /**
+   * An item's edit history, newest first, with tag/person names resolved; null when the item
+   * isn't in this library.
+   */
   async function itemHistory(itemId: string, limit = 100) {
+    const [exists] = await db.select({ id: items.id }).from(items).where(eq(items.id, itemId));
+    if (!exists) return null;
     const rows = await db
       .select({
         opId: editOperations.id,

@@ -139,16 +139,19 @@ await boss.work<{ runId: string; libraryId: string }>(
     );
   }),
 );
+// Workers poll every 2 s; with a backlog (a phone's first backup, a scan) they fetch
+// continuously instead, or each worker would process one job per poll.
+const backlog = { localConcurrency: config.WORKER_CONCURRENCY, burstWhenReadyExceeds: 4 };
 await boss.work<{ hash: string; libraryId: string }>(
   Queues.derive,
-  { localConcurrency: config.WORKER_CONCURRENCY },
+  backlog,
   inLibraryScope(pool, async (job) => {
     await generateDerivatives(lib, originals, blob, job.data.hash);
   }),
 );
 await boss.work<{ uploadId: string; libraryId: string }>(
   Queues.ingestUpload,
-  { localConcurrency: config.WORKER_CONCURRENCY },
+  backlog,
   inLibraryScope(pool, async (job) => {
     await processUpload(
       {
@@ -156,7 +159,7 @@ await boss.work<{ uploadId: string; libraryId: string }>(
         originals,
         metadata,
         defaultZone: async () => (await getSettings(lib, config.TZ)).defaultTimeZone,
-        queueDerivatives: () => enqueueDerivatives(lib, boss),
+        queueDerivatives: (hash) => enqueueDerivatives(lib, boss, hash),
       },
       job.data.uploadId,
     );

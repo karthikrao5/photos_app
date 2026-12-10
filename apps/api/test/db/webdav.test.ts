@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readdir } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import path from 'node:path';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import os from 'node:os';
@@ -371,13 +372,19 @@ describe('WebDAV methods (M8)', () => {
       const chunk = Buffer.alloc(1024 * 1024, 7);
       let sent = 0;
       let peak = 0;
-      const tmpBefore = (await readdir(os.tmpdir())).length;
+      // A temp folder of this test's own: the shared one changes with whatever else runs.
+      const tmp = await mkdtemp(path.join(os.tmpdir(), 'dav-2gb-'));
+      const tmpBefore = process.env.TMPDIR;
+      process.env.TMPDIR = tmp;
       // Memory actually held, not garbage waiting for collection: collect before sampling.
       v8.setFlagsFromString('--expose-gc');
       const gc = vm.runInNewContext('gc') as () => void;
       gc();
       let base = 0;
       let peakBuffers = 0;
+      // RSS at the halfway mark, and its peak growth over the second gigabyte.
+      let half = 0;
+      let secondHalfGrowth = 0;
       const body = new Readable({
         read() {
           if (sent >= SIZE) return this.push(null);
@@ -390,6 +397,10 @@ describe('WebDAV methods (M8)', () => {
             // loaded, so what's left is memory that grows with the upload, if any.
             if (!base) base = m.rss;
             peak = Math.max(peak, m.rss - base);
+            if (sent >= SIZE / 2) {
+              if (!half) half = m.rss;
+              secondHalfGrowth = Math.max(secondHalfGrowth, m.rss - half);
+            }
             peakBuffers = Math.max(peakBuffers, m.arrayBuffers);
           }
           this.push(c);
@@ -399,9 +410,15 @@ describe('WebDAV methods (M8)', () => {
       await owner.db.execute(sql`update libraries set quota_bytes = null where id = ${LIB}`);
       expect(r.statusCode).toBe(507);
       expect(sent).toBe(SIZE);
+      // Flat: buffers stay small, and memory doesn't grow with the upload. Buffering it would add
+      // ~1 GB over the second half; right after the rest of the suite has loaded Postgres and
+      // storage, RSS still drifts by up to ~40 MB, so the bounds sit well above that and far below.
       expect(peakBuffers).toBeLessThan(50 * 1024 * 1024);
-      expect(peak).toBeLessThan(50 * 1024 * 1024);
-      expect((await readdir(os.tmpdir())).length).toBeLessThanOrEqual(tmpBefore);
+      expect(secondHalfGrowth).toBeLessThan(96 * 1024 * 1024);
+      expect(peak).toBeLessThan(128 * 1024 * 1024);
+      process.env.TMPDIR = tmpBefore;
+      expect(await readdir(tmp)).toEqual([]);
+      await rm(tmp, { recursive: true });
     },
   );
 });

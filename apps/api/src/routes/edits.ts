@@ -131,10 +131,14 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
         tags: ['edits'],
         summary: "An item's edit history, newest first",
         params: z.object({ id: z.uuid() }),
-        response: { 200: ItemHistoryResponse },
+        response: { 200: ItemHistoryResponse, 404: ErrorResponse },
       },
     },
-    async (req) => ({ edits: await edits.itemHistory(req.params.id) }),
+    async (req, reply) => {
+      const history = await edits.itemHistory(req.params.id);
+      if (!history) return reply.code(404).send({ error: 'not_found', message: 'No such photo.' });
+      return { edits: history };
+    },
   );
 
   for (const kind of ['tags', 'people'] as const) {

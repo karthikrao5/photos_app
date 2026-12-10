@@ -15,6 +15,8 @@ docs/                 ADRs, operations (restore, performance), search language, 
 
 ## Run with Docker Compose
 
+Guides for a home server and a cloud server (managed Postgres, S3/R2/B2): [docs/operations/deployment.md](docs/operations/deployment.md). Every setting: [docs/operations/configuration.md](docs/operations/configuration.md).
+
 ```sh
 cp .env.example .env     # set PHOTOS_DIR, the passwords, the S3_* keys and the OIDC_* sign-in settings
 docker compose up -d --build
@@ -54,27 +56,11 @@ Open http://localhost:8080 and create an account (see [Sign-in](#sign-in) for th
 
 Decisions are in [ADR-0010](docs/adr/0010-multi-user-service-and-library-tenancy.md), [ADR-0011](docs/adr/0011-sign-in-and-device-passwords.md) and [ADR-0013](docs/adr/0013-library-members-and-invites.md); roles are summed up in [docs/authentication-and-authorization.md](docs/authentication-and-authorization.md).
 
-- **Identity provider:** people sign in and sign up through an OpenID Connect provider (Auth0, or any other such as Authentik or Keycloak). The app never handles passwords. With Auth0:
-  1. Create a **Regular Web Application**. Set **Allowed Callback URLs** to `${PUBLIC_URL}/api/auth/callback` and **Allowed Logout URLs** to `${PUBLIC_URL}/`.
-  2. Enable the **Username-Password-Authentication** connection (or any other) for it, with sign-ups allowed if people should create accounts themselves.
-  3. Put its domain (`https://<tenant>.<region>.auth0.com/`), client ID and secret in `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, and the app's address in `PUBLIC_URL`.
+- **Identity provider:** people sign in and sign up through an OpenID Connect provider (Auth0, or any other such as Authentik or Keycloak). The app never handles passwords. Setting up Auth0, including sign-up, email verification and a second factor: [docs/operations/deployment.md#auth0](docs/operations/deployment.md#auth0).
 - **Verified emails only:** an account is created on the first sign-in with a verified email. It's tied to the provider's identity, not the email, so changing your email keeps your account.
 - **Libraries:** a new account asks for a library, which waits for approval by a server command. Whoever asked becomes its admin. Each library gets `DEFAULT_LIBRARY_QUOTA` (empty: unlimited).
 - **Members** (ADR-0013): admins invite people from Settings → Members with a code or a `/join/<code>` link, choosing the role (viewer, editor or admin), how long it lasts (7 days by default) and how many times it can be used (once by default). Opening the link signs the person up or in and joins them. Admins change roles and remove members; a library always keeps at least one admin. Anyone can leave a library from their account page.
-- **Server commands** (`docker compose exec api node dist/cli.js <command>`), for whoever runs the server; none of them shows a library's contents:
-
-  | Command                                                                                | Does                                                              |
-  | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-  | `actions [--all]`                                                                      | Lists requests waiting for you (new libraries)                    |
-  | `libraries:approve <id>` / `libraries:decline <id>`                                    | Opens a requested library, or deletes the request                 |
-  | `libraries:quota <id> <size\|unlimited>`                                               | Changes a library's quota (`200GB`, `1TiB`)                       |
-  | `libraries:attach-folder <id> <folder>`                                                | Indexes a folder under the photos root in one library, read-only  |
-  | `accounts:disable <email\|id>` / `accounts:enable`                                     | Blocks an account and ends its sessions, or lets it in again      |
-  | `accounts:relink <email\|id> --issuer <url> --subject <sub>`                           | Moves an account to a new identity (a new provider, a lost login) |
-  | `backup:run`, `backup:status`, `backup:list`, `backup:verify <name>`, `restore <name>` | Backups (ADR-0012, D12.7)                                         |
-  | `storage:init`                                                                         | Creates the buckets (the migrate step runs it)                    |
-  | `status`                                                                               | Database, worker, photos root, object storage and backups         |
-
+- **Server commands** (`docker compose exec api node dist/cli.js <command>`) are for whoever runs the server: approving libraries, quotas, accounts, backups and restore. None of them shows a library's contents. All of them, and the server actions they resolve: [docs/operations/server-commands.md](docs/operations/server-commands.md).
 - **Sessions** are stored in Postgres. A device stays signed in until it signs out, or after 30 days without use. The account menu has "Sign out all devices".
 - **Behind a proxy:** `TRUST_PROXY` (default: private networks) decides whose `X-Forwarded-*` headers are trusted. Those headers supply the client IP for rate limits and HTTPS detection for `Secure` cookies.
 

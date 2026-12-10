@@ -120,6 +120,8 @@ An account that belongs to no library can do only the first two.
 - No command shows a library's photos, metadata, albums or share codes.
 - Anyone with direct access to the server or database could still read the data. The app just offers no way to do it.
 
+Usage and examples: [docs/operations/server-commands.md](operations/server-commands.md).
+
 *ADR-0011, D11.2; ADR-0012, D12.7; ADR-0010, D10.5*
 
 ## How people join
@@ -149,6 +151,7 @@ An account that belongs to no library can do only the first two.
 - No screen, search, link, export or error ever reveals another library's photos or metadata, or even that they exist.
 - **The database enforces this itself**, so a single faulty query can't cross libraries.
 - Duplicate detection, storage and quotas work within one library.
+- **How it's checked:** an automated audit signs in as a member of one library and sends every library route, media URL, WebDAV path and share viewer route the ids of another library's photos, albums, invites and uploads. Each request must answer without a trace of the other library, change nothing in it, and log none of its names (`apps/api/test/db/audit.test.ts`).
 
 *ADR-0010, D10.5*
 

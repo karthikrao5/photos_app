@@ -79,6 +79,9 @@ export const mediaRoutes: FastifyPluginAsync<{ browse: BrowseApi }> = async (app
       const d = await browse.derivative(hash, kind);
       if (!('key' in d)) {
         // Not generated yet: a neutral placeholder the grid can show, never cached.
+        if (d.status === 'unknown') {
+          return reply.code(404).send({ error: 'not_found', message: 'No such image.' });
+        }
         return reply
           .code(d.status === 'failed' ? 404 : 202)
           .header('Cache-Control', 'no-store')

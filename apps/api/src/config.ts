@@ -126,7 +126,7 @@ const Env = z.object({
   BACKUP_SCHEDULE: z.string().min(1).default('0 3 * * *'),
   /**
    * How uploaded originals are protected (ADR-0012, D12.7): `versioning` on the main bucket
-   * (checked daily), `copy` to the backup bucket after each database backup, or `external`
+   * (checked after each backup and hourly), `copy` to the backup bucket after each database backup, or `external`
    * (replication the operator runs elsewhere; not verified by the app).
    */
   ORIGINALS_PROTECTION: z.enum(['versioning', 'copy', 'external']).default('versioning'),

@@ -321,7 +321,7 @@ const commands: Record<string, Command> = {
   },
   status: {
     usage: 'status',
-    help: 'Deployment status: database, worker, photos root, object storage and backups.',
+    help: 'Deployment status: database, worker, photos root, object storage, backups and open server actions.',
     async run({ db, config }) {
       const stores = {
         main: createBlobStore(storageSettings(config)),
@@ -357,6 +357,12 @@ const commands: Record<string, Command> = {
         'backups',
         s.backup.status,
         `${s.backup.state}${s.backup.lastSuccessAt ? `, last success ${ago(new Date(s.backup.lastSuccessAt))}` : ''}`,
+      );
+      const open = (await listActions(db)).length;
+      line(
+        'actions',
+        open ? 'degraded' : 'ok',
+        open ? `${open} open: see \`actions\`` : 'none open',
       );
     },
   },

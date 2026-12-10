@@ -51,14 +51,22 @@ export interface AuthOptions {
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const LIBRARY_PREFIX = '/api/libraries/:libraryId';
 
-/** Only same-site relative paths, so `next` can't be used as an open redirect. */
+/**
+ * Only same-site paths, so `next` can't be used as an open redirect. Browsers drop tabs and
+ * newlines and read `\` as `/`, so `/\t/evil.com` would leave the site: resolve the path the way
+ * a browser does and keep it only if it stays on the same origin.
+ */
 export function safeNext(next: unknown): string {
-  return typeof next === 'string' &&
-    next.startsWith('/') &&
-    !next.startsWith('//') &&
-    !next.startsWith('/\\')
-    ? next
-    : '/';
+  if (typeof next !== 'string' || !next.startsWith('/') || /[\x00-\x1f\x7f\\]/.test(next)) {
+    return '/';
+  }
+  const base = 'http://same.invalid';
+  try {
+    const u = new URL(next, base);
+    return u.origin === base ? `${u.pathname}${u.search}${u.hash}` : '/';
+  } catch {
+    return '/';
+  }
 }
 
 export const unauthenticated = { error: 'unauthenticated', message: 'Sign in required.' };

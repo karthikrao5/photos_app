@@ -126,6 +126,8 @@ export async function refreshEffective(
         takenOffsetMinutes: extractedMetadata.takenOffsetMinutes,
         lat: extractedMetadata.lat,
         lon: extractedMetadata.lon,
+        make: extractedMetadata.make,
+        model: extractedMetadata.model,
         curDatePrecision: items.curDatePrecision,
         curLocalTime: items.curLocalTime,
         curRangeEnd: items.curRangeEnd,
@@ -153,6 +155,7 @@ export async function refreshEffective(
         lat: e.effLat,
         lon: e.effLon,
         place: e.effPlace,
+        camera: [r.make, r.model].filter(Boolean).join(' ').toLowerCase() || null,
       };
     });
     await db.execute(sql`
@@ -166,10 +169,12 @@ export async function refreshEffective(
         eff_lat = v.lat,
         eff_lon = v.lon,
         eff_place = v.place,
+        eff_camera = v.camera,
         updated_at = now()
       from jsonb_to_recordset(${JSON.stringify(values)}::jsonb) as v(
         id uuid, sort_at timestamptz, local_date date, precision text, label text,
-        range_start timestamptz, range_end timestamptz, lat float8, lon float8, place text)
+        range_start timestamptz, range_end timestamptz, lat float8, lon float8, place text,
+        camera text)
       where i.id = v.id`);
   }
 }

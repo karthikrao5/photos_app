@@ -9,8 +9,12 @@ import { pendingDerivativeHashes, resetDerivatives } from './derive.ts';
 import { createScanControl, currentScan, libraryStats } from './scans.ts';
 import { retryUploads, uploadProblems } from './uploads.ts';
 
-export async function enqueueDerivatives(db: Db, boss: Pick<PgBoss, 'insert'>): Promise<number> {
-  const hashes = await pendingDerivativeHashes(db);
+export async function enqueueDerivatives(
+  db: Db,
+  boss: Pick<PgBoss, 'insert'>,
+  only?: string,
+): Promise<number> {
+  const hashes = await pendingDerivativeHashes(db, only);
   for (let i = 0; i < hashes.length; i += 1000) {
     await boss.insert(
       Queues.derive,

@@ -156,12 +156,14 @@ export async function generateDerivatives(
 }
 
 /** Queues derivatives for every present primary file that has none yet; returns the hashes. */
-export async function pendingDerivativeHashes(db: Db): Promise<string[]> {
+export async function pendingDerivativeHashes(db: Db, only?: string): Promise<string[]> {
+  // `only`: one new photo's content (after an upload), instead of every file in the library.
   const rows = await db.execute<{ content_hash: string }>(sql`
     insert into derivatives (content_hash, kind)
     select distinct f.content_hash, k.kind::derivative_kind
     from files f cross join (values ('thumb'), ('preview')) as k(kind)
     where f.role = 'primary' and f.missing_since is null
+      and (${only ?? null}::text is null or f.content_hash = ${only ?? null})
     on conflict do nothing
     returning content_hash`);
   return [...new Set(rows.rows.map((r) => r.content_hash))];

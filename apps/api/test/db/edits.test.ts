@@ -144,7 +144,7 @@ describe('edit service (D3.4, D4.1)', () => {
     expect(await db.$count(itemTags, eq(itemTags.itemId, a))).toBe(1);
 
     await edits.apply({ ids: [a] }, { addPeople: ['Ana'] });
-    const history = await edits.itemHistory(a);
+    const history = (await edits.itemHistory(a))!;
     expect(history[0]!.changes).toContainEqual(
       expect.objectContaining({ field: 'people', label: 'Ana', new: true }),
     );

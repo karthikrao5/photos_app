@@ -97,7 +97,7 @@ describe('albums (D5.1)', () => {
     );
     await expect(edits.undo(add.operation!.id)).rejects.toMatchObject({ code: 'undo_conflict' });
 
-    const history = await edits.itemHistory(ids[1]!);
+    const history = (await edits.itemHistory(ids[1]!))!;
     expect(history[0]!.changes).toContainEqual(
       expect.objectContaining({ field: 'albums', label: 'Best' }),
     );

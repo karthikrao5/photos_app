@@ -152,17 +152,19 @@ async function seed(db: Db) {
       limit 50`)
   ).rows;
   if (samples.length === 0) {
-    throw new Error('No real photos with generated previews: scan a few photos first, then seed.');
+    throw new Error(
+      'No real photos with generated previews: scan or upload a few photos first, then seed.',
+    );
   }
-  // Seeded files go in the library's folder source, under perf-seed/ (they aren't on disk: don't
-  // scan before removing them with --reset).
+  // Seeded files go under perf-seed/ in the library's folder source (they aren't on disk: don't
+  // scan before removing them with --reset), or in its uploads for a library without a folder.
   const root = (
     await db.execute<{ id: string; source_id: string }>(
       sql`select fo.id, fo.source_id from folders fo join sources s on s.id = fo.source_id
-          where s.kind = 'folder' and fo.path = ''`,
+          where fo.path = '' order by (s.kind = 'folder') desc limit 1`,
     )
   ).rows[0];
-  if (!root) throw new Error('No scanned folder: attach a folder and scan it first.');
+  if (!root) throw new Error('No photos yet: scan a folder or upload a few photos first.');
   const src = root.source_id;
   log(
     `seeding ${count.toLocaleString()} items into "${library.name}" from ${samples.length} real files`,

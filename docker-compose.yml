@@ -51,6 +51,9 @@ x-api-env: &api-env
   DEFAULT_LIBRARY_QUOTA: ${DEFAULT_LIBRARY_QUOTA:-}
   BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 3 * * *}
   ORIGINALS_PROTECTION: ${ORIGINALS_PROTECTION:-versioning}
+  # Proxies whose X-Forwarded-* headers are trusted (client IP, HTTPS): Caddy on the compose network.
+  TRUST_PROXY: ${TRUST_PROXY:-loopback,linklocal,uniquelocal}
+  WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
   BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
   # Host path of the photos root, used in the Empty trash file list (D4.6).
   PHOTOS_DIR_HOST: ${PHOTOS_DIR_HOST:-${PHOTOS_DIR:-}}

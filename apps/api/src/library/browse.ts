@@ -263,7 +263,15 @@ export function createBrowseApi(
         })
         .from(derivatives)
         .where(and(eq(derivatives.contentHash, hash), eq(derivatives.kind, kind)));
-      if (!row) return { status: 'unknown' };
+      if (!row) {
+        // No generated image yet: still coming for a photo of this library, else unknown.
+        const [file] = await db
+          .select({ id: files.id })
+          .from(files)
+          .where(eq(files.contentHash, hash))
+          .limit(1);
+        return { status: file ? 'pending' : 'unknown' };
+      }
       if (row.status !== 'ready') return { status: row.status };
       if (row.bytes === null) return { status: 'pending' };
       return { key: derivedKey(row.libraryId, hash, kind), size: row.bytes };

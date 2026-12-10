@@ -169,8 +169,8 @@ export interface ProcessDeps {
   originals: Originals;
   metadata: MetadataReader;
   defaultZone: () => Promise<string>;
-  /** Queues thumbnails for files that have none. */
-  queueDerivatives: () => Promise<unknown>;
+  /** Queues thumbnails for this content, if it has none yet. */
+  queueDerivatives: (contentHash: string) => Promise<unknown>;
 }
 
 /**
@@ -227,7 +227,7 @@ export async function processUpload(deps: ProcessDeps, uploadId: string): Promis
     });
     await refreshEffective(db, [itemId], await deps.defaultZone());
     await refreshSearchText(db, [itemId]);
-    await deps.queueDerivatives();
+    await deps.queueDerivatives(u.contentHash);
   } catch (err) {
     await db
       .update(uploads)

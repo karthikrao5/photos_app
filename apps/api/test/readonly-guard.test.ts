@@ -53,7 +53,7 @@ describe('read-only guard (D2.1)', () => {
       'system/checks.ts', // access() checks only: readable, and that it is NOT writable
       'routes/system.ts', // type of the status config
       'cli.ts', // libraries:attach-folder checks the folder through createSource
-      'server.ts',
+      'server-app.ts',
       'worker.ts',
     ]);
     const offenders: string[] = [];
@@ -65,7 +65,7 @@ describe('read-only guard (D2.1)', () => {
   });
 
   it('the wiring only hands the photos root to the read-only readers and status checks', async () => {
-    for (const f of ['server.ts', 'worker.ts', 'cli.ts']) {
+    for (const f of ['server-app.ts', 'worker.ts', 'cli.ts']) {
       const code = await readFile(path.join(SRC, f), 'utf8');
       for (const line of code.split('\n').filter((l) => l.includes('PHOTOS_SOURCE_DIR'))) {
         expect(line, `${f}: ${line.trim()}`).toMatch(
