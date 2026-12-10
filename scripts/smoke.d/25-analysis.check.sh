@@ -21,4 +21,4 @@ api -X PUT -H 'content-type: application/json' -d '{"enabled":false}' "$BASE$L/a
   | json "d['enabled'], d['done']" | grep -qx "False 0" || fail "switch off"
 [[ $(sq "select count(*) from analysis_results where library_id = '$id'") == 0 ]] || fail "results left"
 api -X PUT -H 'content-type: application/json' -d '{"enabled":true}' "$BASE$L/analysis" >/dev/null
-wait_for "$L/analysis" "d['enabled'] and d['done']==$total" 180
+wait_for "$L/analysis" "d['enabled'] and d['total']>0 and d['done']==d['total'] and d['waiting']==0" 180

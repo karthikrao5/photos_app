@@ -31,6 +31,23 @@ RUN pnpm --filter @photos/api build
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm --filter @photos/api deploy --prod --legacy --store-dir /pnpm/store /out
 
+# Place names (ADR-0016, D16.3): GeoNames cities with 1,000+ people, their regions and
+# countries (CC BY 4.0, https://www.geonames.org). GeoNames regenerates these files daily, so
+# they're checked for shape here and fingerprinted when loaded (places:load), not pinned.
+FROM base AS geonames
+ARG GEONAMES_URL=https://download.geonames.org/export/dump
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /geonames
+RUN curl -fsSLO ${GEONAMES_URL}/cities1000.zip \
+ && curl -fsSLO ${GEONAMES_URL}/admin1CodesASCII.txt \
+ && curl -fsSLO ${GEONAMES_URL}/countryInfo.txt \
+ && unzip -q cities1000.zip && rm cities1000.zip \
+ && test "$(wc -l < cities1000.txt)" -gt 100000 \
+ && test "$(wc -l < admin1CodesASCII.txt)" -gt 3000 \
+ && test "$(grep -vc '^#' countryInfo.txt)" -gt 200 \
+ && sha256sum *.txt
+
 FROM node:${NODE_VERSION}-trixie-slim AS api
 # pg_dump/pg_restore for backups (ADR-0007, D7.1), from the PostgreSQL apt repository so the
 # client is at least as new as the server (18).
@@ -55,6 +72,7 @@ COPY --from=api-build /out/package.json ./
 COPY --from=api-build /out/node_modules ./node_modules
 COPY --from=api-build /repo/apps/api/dist ./dist
 COPY --from=api-build /repo/apps/api/drizzle ./drizzle
+COPY --from=geonames /geonames ./geonames
 # /photos is where the photos root is mounted read-only. Everything the app keeps is in the
 # database or object storage (ADR-0012, D12.5): the container runs with a read-only filesystem.
 RUN mkdir -p /photos

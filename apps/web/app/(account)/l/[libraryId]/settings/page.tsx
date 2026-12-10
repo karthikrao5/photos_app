@@ -103,6 +103,11 @@ export default async function SettingsPage({ params }: { params: Promise<{ libra
       )}
 
       {!editor && <p className="muted">Viewers browse the library; there’s nothing to set here.</p>}
+
+      <p className="muted small" data-testid="attribution">
+        Place names from <a href="https://www.geonames.org">GeoNames</a> (CC BY 4.0), looked up on
+        this server: photo locations aren’t sent anywhere.
+      </p>
     </main>
   );
 }

@@ -17,7 +17,8 @@
     "seed:perf": "tsx --env-file-if-exists=.env.development --env-file-if-exists=.env.local scripts/seed-perf.ts",
     "bench": "tsx --env-file-if-exists=.env.development --env-file-if-exists=.env.local bench/run.ts",
     "dev:upload": "tsx --env-file-if-exists=.env.development --env-file-if-exists=.env.local scripts/dev-upload.ts",
-    "fake-model": "tsx src/dev/fake-model.ts"
+    "fake-model": "tsx src/dev/fake-model.ts",
+    "places:fetch": "bash scripts/fetch-places.sh"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1188.0",

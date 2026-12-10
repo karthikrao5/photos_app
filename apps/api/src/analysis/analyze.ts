@@ -4,6 +4,7 @@ import type { Db } from '../db/client.ts';
 import { analysisResults, analysisTags, settings } from '../db/schema.ts';
 import { libraryJob, librarySingleton } from '../jobs/library-jobs.ts';
 import { refreshAnalysisText } from '../library/analysis-text.ts';
+import { foldPlace } from '../library/places.ts';
 import { Queues } from '../jobs/queues.ts';
 import type { ImageAnalysis } from './model-client.ts';
 
@@ -98,6 +99,7 @@ export async function storeAnalysis(db: Db, hash: string, model: string, a: Imag
       categories: a.categories,
       placeGuess: a.placeGuess?.name ?? null,
       placeGuessKind: a.placeGuess?.kind ?? null,
+      placeGuessKey: a.placeGuess ? foldPlace(a.placeGuess.name) : null,
     };
     await tx
       .insert(analysisResults)

@@ -1909,6 +1909,9 @@ export interface paths {
                                 lat: number | null;
                                 lon: number | null;
                                 place: string | null;
+                                city: string | null;
+                                region: string | null;
+                                country: string | null;
                             };
                             extracted: {
                                 takenLocal: string | null;
@@ -2799,11 +2802,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Autocomplete values for tag:, person:, album: and category: filters (D16.4) */
+        /** Autocomplete values for tag:, person:, album:, category: and place: filters (D16.4) */
         get: {
             parameters: {
                 query: {
-                    field: "tag" | "person" | "album" | "category";
+                    field: "tag" | "person" | "album" | "category" | "place";
                     prefix?: string;
                     limit?: number;
                 };

@@ -13,3 +13,6 @@ coverage/
 # Playwright
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Place data fetched for development (pnpm --filter @photos/api places:fetch)
+apps/api/geonames/

@@ -148,6 +148,9 @@ export function DetailPanel({ d }: { d: ItemDetail }) {
   const fileDate = ex?.takenLocal
     ? `${ex.takenLocal.slice(0, 16)}${ex.takenOffsetMinutes !== null ? ` (${offsetLabel(ex.takenOffsetMinutes)})` : ''}`
     : 'none';
+  // The named place nearest the location (ADR-0016, D16.3): "City, Region, Country".
+  const e = d.effective;
+  const named = [...new Set([e.city, e.region, e.country].filter(Boolean))].join(', ');
   const fileCoords =
     ex?.lat != null && ex.lon != null ? `${ex.lat.toFixed(5)}, ${ex.lon.toFixed(5)}` : 'none';
 
@@ -307,6 +310,12 @@ export function DetailPanel({ d }: { d: ItemDetail }) {
             <span className="row tight">
               <span>
                 {d.effective.place}
+                {named && (
+                  <span data-testid="effective-place-name">
+                    {d.effective.place ? ' · ' : ''}
+                    {named}
+                  </span>
+                )}
                 {d.effective.lat !== null && d.effective.lon !== null && (
                   <span className="muted small">
                     {' '}

@@ -4,6 +4,7 @@ import type { Db } from '../db/client.ts';
 import { ANALYSIS_CATEGORIES } from '../db/schema.ts';
 import type { CurationApi } from '../routes/edits.ts';
 import { createEditService } from './edits.ts';
+import { foldPlace } from './places.ts';
 import { getSettings, updateSettings } from './settings.ts';
 
 export function createCurationApi(db: Db, envTz: string): CurationApi {
@@ -20,6 +21,17 @@ export function createCurationApi(db: Db, envTz: string): CurationApi {
           where lower(c.name) like ${`${escapeLike(p)}%`}
           group by c.name
           order by count(i.id) desc, c.name
+          limit ${limit}`);
+        return rows.rows.map((r) => ({ id: r.name, ...r }));
+      }
+      if (kind === 'places') {
+        // Cities, regions and countries of this library's photos (ADR-0016, D16.4).
+        const rows = await db.execute<{ name: string; count: number }>(sql`
+          select x.name, count(*)::int as count
+          from items i, unnest(array[i.eff_city, i.eff_region, i.eff_country]) as x(name)
+          where x.name is not null and fold_place(x.name) like ${`${escapeLike(foldPlace(p))}%`}
+          group by x.name
+          order by count(*) desc, x.name
           limit ${limit}`);
         return rows.rows.map((r) => ({ id: r.name, ...r }));
       }

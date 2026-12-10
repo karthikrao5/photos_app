@@ -48,7 +48,7 @@ const FLAGS: Record<string, Flag> = {
 };
 
 /** Fields whose values autocomplete from existing names. */
-export const SUGGEST_FIELDS = ['tag', 'person', 'album', 'category'] as const;
+export const SUGGEST_FIELDS = ['tag', 'person', 'album', 'category', 'place'] as const;
 export type SuggestField = (typeof SUGGEST_FIELDS)[number];
 
 interface Token {

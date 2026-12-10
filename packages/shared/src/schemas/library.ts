@@ -175,6 +175,10 @@ export const ItemDetail = z.object({
     lat: z.number().nullable(),
     lon: z.number().nullable(),
     place: z.string().nullable(),
+    /** The named place nearest the location (ADR-0016, D16.3). */
+    city: z.string().nullable(),
+    region: z.string().nullable(),
+    country: z.string().nullable(),
   }),
   extracted: ExtractedMetadata.nullable(),
   files: z.array(ItemFile),

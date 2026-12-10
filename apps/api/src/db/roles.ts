@@ -49,6 +49,9 @@ export async function ensureAppRole(
   await db.execute(sql`grant usage, select on all sequences in schema public to ${role}`);
   // Server actions (ADR-0011, D11.2): the app raises them, only server commands read them.
   await db.execute(sql`revoke select, update, delete on server_actions from ${role}`);
+  // Place names (ADR-0016, D16.3) are shared reference data: the app reads them; only the
+  // migrate step and server commands load them.
+  await db.execute(sql`revoke insert, update, delete on places from ${role}`);
   await db.execute(sql`grant execute on all functions in schema public to ${role}`);
   await db.execute(sql`create schema if not exists pgboss authorization ${role}`);
   await db.execute(sql`alter schema pgboss owner to ${role}`);

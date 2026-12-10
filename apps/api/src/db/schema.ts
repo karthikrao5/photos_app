@@ -6,6 +6,7 @@ import {
   check,
   date,
   doublePrecision,
+  point,
   foreignKey,
   index,
   integer,
@@ -366,6 +367,15 @@ export const items = pgTable(
     effLat: doublePrecision(),
     effLon: doublePrecision(),
     effPlace: text(),
+    /**
+     * The named place nearest the effective location (ADR-0016, D16.3), from `places`:
+     * city within 50 km; region and country within 200 km. Set by src/library/places.ts.
+     */
+    effCity: text(),
+    effRegion: text(),
+    effCountry: text(),
+    /** Accent-folded, lower-cased place names for `place:`: curated place text and the above. */
+    effPlaceKey: text().notNull().default(''),
     /** The primary file's camera, lower-cased make and model, for `camera:` searches. */
     effCamera: text(),
 
@@ -432,6 +442,7 @@ export const items = pgTable(
     index('items_search_trgm_idx').using('gin', t.libraryId, sql`${t.searchText} gin_trgm_ops`),
     index('items_analysis_trgm_idx').using('gin', t.libraryId, sql`${t.analysisText} gin_trgm_ops`),
     index('items_analysis_categories_idx').using('gin', t.libraryId, t.analysisCategories),
+    index('items_place_key_trgm_idx').using('gin', t.libraryId, sql`${t.effPlaceKey} gin_trgm_ops`),
   ],
 );
 
@@ -972,6 +983,8 @@ export const analysisResults = pgTable(
       .default(sql`'{}'`),
     placeGuess: text(),
     placeGuessKind: placeGuessKind(),
+    /** The place guess accent-folded and lower-cased, for `place:` (ADR-0016, D16.3). */
+    placeGuessKey: text(),
   },
   (t) => [
     primaryKey({ columns: [t.libraryId, t.contentHash] }),
@@ -1002,4 +1015,28 @@ export const analysisUsage = pgTable(
     count: integer().notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.libraryId, t.month] })],
+);
+
+/**
+ * Named places for photos' locations (ADR-0016, D16.3): GeoNames cities with 1,000+ people,
+ * loaded by `places:load` from files baked into the API image. Shared by every library and
+ * read-only for the app's role; no library data.
+ */
+export const places = pgTable(
+  'places',
+  {
+    id: integer().primaryKey(),
+    name: text().notNull(),
+    region: text(),
+    country: text(),
+    countryCode: text().notNull(),
+    lat: doublePrecision().notNull(),
+    lon: doublePrecision().notNull(),
+    /** (lon, lat), for nearest-neighbour search with the GiST index. */
+    point: point({ mode: 'tuple' }).notNull(),
+    population: integer().notNull().default(0),
+    /** Accent-folded, lower-cased "name region country". */
+    key: text().notNull(),
+  },
+  (t) => [index('places_point_idx').using('gist', t.point)],
 );

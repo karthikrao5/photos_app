@@ -32,6 +32,8 @@ const INSTALLATION_TABLES = ['app_meta', 'backup_runs', 'identities', 'server_ac
 /** Account data, with policies of their own (migration accounts): see test/db/accounts.test.ts. */
 // device_passwords: each account sees only its own (policies on account_id; ADR-0011, D11.4).
 const ACCOUNT_TABLES = ['accounts', 'libraries', 'memberships', 'device_passwords'];
+/** Reference data with no library data, read-only for the app (ADR-0016, D16.3). */
+const REFERENCE_TABLES = ['places'];
 
 const a = libraryFixture(lib, metadata);
 const b = libraryFixture(lib, metadata);
@@ -78,7 +80,12 @@ describe('row-level security catalog', () => {
       from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind = 'r'`);
     const unprotected = rows.rows
-      .filter((r) => !INSTALLATION_TABLES.includes(r.table) && !ACCOUNT_TABLES.includes(r.table))
+      .filter(
+        (r) =>
+          !INSTALLATION_TABLES.includes(r.table) &&
+          !ACCOUNT_TABLES.includes(r.table) &&
+          !REFERENCE_TABLES.includes(r.table),
+      )
       .filter((r) => !r.has_library || !r.rls || r.policies !== 1)
       .map((r) => r.table);
     expect(unprotected).toEqual([]);

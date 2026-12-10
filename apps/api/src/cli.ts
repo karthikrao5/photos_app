@@ -36,6 +36,7 @@ import { Queues } from './jobs/queues.ts';
 import { lastProtectedAt, missingOriginals, restoreOriginals } from './backups/protection.ts';
 import { originalStoreFor } from './storage/originals-config.ts';
 import { createModelClient } from './analysis/model-client.ts';
+import { loadPlaces, placesDir } from './library/places.ts';
 import { collectStatus, createSystemChecks } from './system/checks.ts';
 
 // Server commands (ADR-0011, D11.2), for whoever runs the server. Run inside a container, e.g.
@@ -248,6 +249,18 @@ const commands: Record<string, Command> = {
     async run({ config }) {
       for (const line of await initBuckets(storageSettings(config), backupStorageSettings(config)))
         console.log(line);
+    },
+  },
+  'places:load': {
+    usage: 'places:load [--force]',
+    help: 'Load the GeoNames place files (PLACES_DIR, default ./geonames) and name every photo’s location again (ADR-0016, D16.3). The migrate step runs it; unchanged files are skipped unless --force.',
+    async run({ db, config, args }) {
+      const dir = placesDir(config.PLACES_DIR);
+      const r = await loadPlaces(db, dir, { force: args.includes('--force') });
+      if (!r.sha256) throw new CommandError(`No place files in ${dir}.`);
+      console.log(
+        `${r.count.toLocaleString()} places ${r.loaded ? 'loaded; photos renamed' : 'already loaded'} (sha256 ${r.sha256.slice(0, 12)}…).`,
+      );
     },
   },
   'libraries:attach-folder': {

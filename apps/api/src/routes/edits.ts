@@ -19,7 +19,7 @@ import { EditError, type EditService } from '../library/edits.ts';
 export interface CurationApi {
   edits: EditService;
   suggest(
-    kind: 'tags' | 'people' | 'albums' | 'categories',
+    kind: 'tags' | 'people' | 'albums' | 'categories' | 'places',
     prefix: string,
     limit: number,
   ): Promise<{ id: string; name: string; count: number; suggested?: boolean }[]>;
@@ -165,6 +165,7 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
     person: 'people',
     album: 'albums',
     category: 'categories',
+    place: 'places',
   } as const;
   app.get(
     '/search/suggest',
@@ -172,7 +173,8 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
       config: { access: 'library:viewer' },
       schema: {
         tags: ['search'],
-        summary: 'Autocomplete values for tag:, person:, album: and category: filters (D16.4)',
+        summary:
+          'Autocomplete values for tag:, person:, album:, category: and place: filters (D16.4)',
         querystring: z.object({
           field: z.enum(SUGGEST_FIELDS),
           prefix: z.string().max(100).default(''),

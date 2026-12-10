@@ -35,6 +35,7 @@ export function activeSuggest(
       people: 'person',
       album: 'album',
       category: 'category',
+      place: 'place',
     } as const
   )[last.key as 'tag'];
   if (!field || !SUGGEST_FIELDS.includes(field)) return null;

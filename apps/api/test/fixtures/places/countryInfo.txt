@@ -1,0 +1,5 @@
+#ISO	ISO3	ISO-Numeric	fips	Country
+FR	FRA	0	FR	France	Capital	0	0	EU
+CH	CHE	0	CH	Switzerland	Capital	0	0	EU
+JP	JPN	0	JP	Japan	Capital	0	0	EU
+FJ	FJI	0	FJ	Fiji	Capital	0	0	EU

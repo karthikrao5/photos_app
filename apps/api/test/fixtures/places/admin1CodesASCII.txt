@@ -1,0 +1,4 @@
+FR.11	Île-de-France	Île-de-France	1
+CH.ZH	Zurich	Zurich	1
+JP.40	Tokyo	Tokyo	1
+FJ.03	Northern	Northern	1

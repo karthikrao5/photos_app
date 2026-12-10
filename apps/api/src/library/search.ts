@@ -1,4 +1,5 @@
 import { parseSearch, type SearchFilter, type SearchQuery } from '@photos/shared';
+import { foldPlace } from './places.ts';
 import { and, type SQL, sql } from 'drizzle-orm';
 import { items } from '../db/schema.ts';
 
@@ -61,8 +62,16 @@ function filterSql(f: SearchFilter): SQL {
         case 'camera':
           // Copied onto the item (refreshEffective), so no join over every library's metadata.
           return sql`${items.effCamera} like ${contains(v)}`;
-        case 'place':
-          return sql`lower(${items.effPlace}) like ${contains(v)}`;
+        case 'place': {
+          // City, region or country (accents ignored), or the place typed by hand
+          // (ADR-0016, D16.3). Photos without a location match by analysis' place guess.
+          const k = contains(foldPlace(v));
+          return sql`(${items.effPlaceKey} like ${k}
+            or (${items.effLat} is null and exists (select 1 from files f
+              join analysis_results r on r.content_hash = f.content_hash
+              where f.item_id = ${items.id} and f.role = 'primary' and r.status = 'done'
+                and r.place_guess_key like ${k})))`;
+        }
         case 'category':
           return sql`${items.analysisCategories} @> array[${v.toLowerCase()}]::text[]`;
       }

@@ -224,6 +224,9 @@ export function createBrowseApi(
           lat: it.effLat,
           lon: it.effLon,
           place: it.effPlace,
+          city: it.effCity,
+          region: it.effRegion,
+          country: it.effCountry,
         },
         extracted: ex
           ? {

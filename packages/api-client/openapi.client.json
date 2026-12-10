@@ -3163,6 +3163,18 @@
                         "place": {
                           "nullable": true,
                           "type": "string"
+                        },
+                        "city": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "region": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "country": {
+                          "nullable": true,
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -3173,7 +3185,10 @@
                         "label",
                         "lat",
                         "lon",
-                        "place"
+                        "place",
+                        "city",
+                        "region",
+                        "country"
                       ],
                       "additionalProperties": false
                     },
@@ -5460,7 +5475,7 @@
     },
     "/api/search/suggest": {
       "get": {
-        "summary": "Autocomplete values for tag:, person:, album: and category: filters (D16.4)",
+        "summary": "Autocomplete values for tag:, person:, album:, category: and place: filters (D16.4)",
         "tags": [
           "search"
         ],
@@ -5472,7 +5487,8 @@
                 "tag",
                 "person",
                 "album",
-                "category"
+                "category",
+                "place"
               ]
             },
             "in": "query",

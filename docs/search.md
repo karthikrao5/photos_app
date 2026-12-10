@@ -20,7 +20,7 @@ Parsing never fails. Anything that isn't a valid filter is treated as plain text
 | `album:"Japan 2024"` | Items in the album with that exact title. |
 | `folder:2024/Trips` | Items with a file in that folder or any folder under it. `folder:Trips` also matches any folder named "Trips". |
 | `camera:iphone` | Camera make or model contains the text. |
-| `place:kyoto` | Place name contains the text. |
+| `place:kyoto` | The photo's city, region or country (named offline from its location), or a place typed by hand, contains the text; accents and case are ignored (`place:zurich` finds Zürich). A photo without a location matches by the place photo analysis recognized. Autocompletes from the library's places. |
 | `category:food` | Photos analysis put in that category: People, Pets, Food, Nature, City, Travel, Events, Documents, Screenshots, Receipts, Art or Other (ADR-0015, D15.2). Autocompletes. |
 | `date:2024`, `date:2024-06`, `date:2024-06-15` | Items whose date falls in that year, month or day. |
 | `date:2024-01..2024-03`, `date:2020..`, `date:..2019` | A range; either end may be left open. |

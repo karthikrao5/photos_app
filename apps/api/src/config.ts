@@ -140,6 +140,14 @@ const Env = z.object({
     (v) => (v === '' ? undefined : v),
     z.coerce.number().int().min(0).optional(),
   ),
+  /**
+   * Where the GeoNames place files are (ADR-0016, D16.3). Defaults to ./geonames: baked into
+   * the API image; `pnpm --filter @photos/api places:fetch` for development.
+   */
+  PLACES_DIR: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
   /** A new library's quota when approved (ADR-0010, D10.4): e.g. 200GB. Empty means unlimited. */
   DEFAULT_LIBRARY_QUOTA: z
     .string()

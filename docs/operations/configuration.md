@@ -58,6 +58,12 @@ Every setting, as an environment variable. With Docker Compose, put them in `.en
 | `SHARING_ENABLED` | `false` | api | Share invites and their viewer pages (ADR-0009, D9.3–D9.5) |
 | `WORKER_CONCURRENCY` | `4` | worker | Parallel hashing and thumbnail generation |
 
+## Place names (ADR-0016, D16.3)
+
+| Variable | Default | Containers | What it does |
+|---|---|---|---|
+| `PLACES_DIR` | `./geonames` (`/app/geonames` in the image) | migrate, server commands | The GeoNames files `cities1000.txt`, `admin1CodesASCII.txt` and `countryInfo.txt`. The image includes them; the migrate step loads them when they change |
+
 ## Photo analysis (ADR-0015)
 
 Without `ANALYSIS_BASE_URL`, photos aren't analyzed and everything else works as usual (D15.1).

@@ -1,4 +1,5 @@
 import { inArray, sql } from 'drizzle-orm';
+import { refreshItemPlaces } from './places.ts';
 import type { Db } from '../db/client.ts';
 import { extractedMetadata, files, items } from '../db/schema.ts';
 import { instantOf, type Precision, resolveZone } from './dates.ts';
@@ -176,5 +177,7 @@ export async function refreshEffective(
         range_start timestamptz, range_end timestamptz, lat float8, lon float8, place text,
         camera text)
       where i.id = v.id`);
+    // The named place nearest the effective location (ADR-0016, D16.3).
+    await refreshItemPlaces(db, { itemIds: chunk });
   }
 }
