@@ -13,16 +13,17 @@ A library usually belongs to a household (ADR-0010). Several people curate it to
 
 | Role | Can |
 |---|---|
-| **Admin** | Everything an editor can, plus scan indexed folders, download originals, manage invites, members and roles, see the quota, and delete the library |
-| **Editor** | Curate: triage, bulk edit, albums, trash, forget missing items, and manage share invite codes |
-| **Viewer** | Browse and search the whole library, read-only, with the same detail an editor sees |
+| **Admin** | Everything an editor can, plus scan indexed folders, change library settings, manage invites, members and roles, see the quota, and delete the library |
+| **Editor** | Everything a viewer can, plus curate: triage, bulk edit, albums, trash, forget missing items, and manage share invite codes |
+| **Viewer** | Browse and search the whole library, read-only, with full detail, and download originals |
 
 - A library can have **several admins**, and always keeps **at least one**. The last admin can't leave or give up the role.
 - Admins can change any member's role and remove any member. **Removing a member ends their access immediately**, including on devices where they're signed in.
 - Members share one Inbox and one history. History shows **who made each change**, and undo works on any change (ADR-0004).
 - When two editors change the same field, the later change wins, and both appear in history.
 - **Only admins start scans** of a library's indexed folders, whether a first scan or a rescan for new and changed files (D2.3).
-- **Only admins download originals.** Editors and viewers see previews and full-resolution views, but can't download files.
+- **Only admins change library settings**, such as the default time zone and the hemisphere used for seasons.
+- **Every member can download originals**, as stored, with their embedded metadata. Share-code viewers never can (D6.4).
 - Where other ADRs say "the owner" acts on a library, this table decides which roles may.
 
 ### D13.2 Library invites
@@ -54,12 +55,16 @@ A library usually belongs to a household (ADR-0010). Several people curate it to
 - **Always single-use invites:** rejected. Inviting a whole family would mean one invite each.
 - **A single owner per library:** rejected. The library would be stuck if its owner left or lost access.
 - **Approval for each join:** rejected. The invite itself is the admin's approval.
+- **Only admins download originals:** rejected. Members are people the admins trust with the library, and withholding originals would mean storing a second full-size copy of every photo for viewing.
+- **Editors change library settings:** rejected. Settings change how every member sees dates.
 
 ## Consequences
 
 - History records the acting account, so every entry is attributed.
+- Any member can take full copies of the library's originals, including their location data, so admins invite only people they trust with them.
 - Anyone holding an unexpired invite with uses left can join, so admins choose short expiries and low use limits for links shared widely.
 
 ## Open questions
 
 - Whether ownership of share invite codes passes to another editor when their creator leaves.
+- Whether downloads of originals are limited, for example by a quota per member.

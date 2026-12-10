@@ -5,7 +5,7 @@
 
 ## Context
 
-The app serves many accounts (ADR-0010) and is reachable from the internet, whether it runs at home or in the cloud. Internet-facing sign-in needs a second factor, passkeys and protection against repeated attempts, and handling passwords safely for many people is specialist work.
+The app serves many accounts (ADR-0010) and is reachable from the internet. Internet-facing sign-in needs a second factor, passkeys and protection against repeated attempts, and handling passwords safely is specialist work.
 
 Phone backup over WebDAV (ADR-0012) needs a way for a backup app to sign in. Such apps only send a username and password, and can't complete a browser sign-in.
 
@@ -21,18 +21,28 @@ Supersedes D9.1 and D9.2.
 - The first sign-in of a new identity **creates an account** (ADR-0010, D10.2). The provider must have verified the identity's email address.
 - An account is tied to the provider's identity, not to the email address, so changing the email at the provider doesn't lock the person out.
 
-### D11.2 Server commands
+### D11.2 Server commands and server actions
 
 Tasks that affect the whole installation have no screen in the app. Whoever runs the server performs them with documented commands, which only someone with access to the deployment can run:
 
 | Command | Does |
 |---|---|
-| List and approve or decline pending libraries | ADR-0010, D10.3. Shows each library's name and its creator's email address |
+| List server actions | Open ones, oldest first. Resolved ones on request |
+| Approve or decline a pending library | ADR-0010, D10.3. Shows the library's name and its creator's email address |
 | Change a library's storage quota | ADR-0010, D10.4 |
 | Disable or re-enable an account | Ends its sessions and device passwords, and stops it signing in |
 | Relink an account to a new identity | For a replaced provider, or a person who lost access to their identity |
+| Back up now, show backup status, restore | ADR-0012, D12.7 |
 
-- No command shows a library's photos, metadata, albums or share invite codes (ADR-0010, D10.5).
+- Anything waiting on whoever runs the server is recorded as a **server action**, with its kind, what it concerns, when it was raised, and a **status** of open, done or declined:
+
+  | Kind | Raised when | Resolved when |
+  |---|---|---|
+  | Library approval | A library is created | It's approved (done) or declined (declined) |
+  | Backup problem | A backup fails or is overdue, or originals lose their protection | A later backup succeeds, or protection is restored |
+
+- Resolved actions record when, and by which command, they were resolved.
+- No command or server action shows a library's photos, metadata, albums or share invite codes (ADR-0010, D10.5).
 
 ### D11.3 Sessions
 
@@ -60,9 +70,10 @@ Supersedes D6.1 and decides D6.5.
 ## Alternatives considered
 
 - **Built-in passwords, for some or all installations:** rejected. Storing passwords, sending reset emails and running a second factor safely is the provider's job, and a second sign-in method would be the weakest way in.
-- **Keeping the app LAN-only by default:** rejected. People expect to reach their photos, and back up their phones, from anywhere.
+- **Keeping the app LAN-only by default:** rejected. People expect to reach their photos from anywhere.
 - **Letting backup apps use the web sign-in:** not possible. WebDAV clients only send a username and password.
 - **One password per account for all devices:** rejected. A lost phone would mean changing it everywhere, and a leaked password could do more than upload.
+- **A log line as the only record of pending work:** rejected. Logs roll away, and can't show what is still open.
 - **Matching accounts by email address on every sign-in:** rejected. Anyone controlling that address at another provider could take over the account.
 
 ## Consequences
@@ -74,3 +85,4 @@ Supersedes D6.1 and decides D6.5.
 ## Open questions
 
 - Whether library admins can require a second factor of their members.
+- Whether server actions also notify whoever runs the server, for example by email or webhook.

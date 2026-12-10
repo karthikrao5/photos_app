@@ -27,7 +27,7 @@ Supersedes D1.1.
 
 ### D10.3 Creating a library needs approval
 
-- A newly created library is **pending** until approved by whoever runs the server, with a documented server command (ADR-0011, D11.2). Its creator sees that it's waiting for approval.
+- A newly created library is **pending** until approved by whoever runs the server, with a documented server command. Creating it raises a **server action** for them (ADR-0011, D11.2). Its creator sees that it's waiting for approval.
 - A pending library can't hold photos or members. A declined one is removed, and its creator can request again.
 - An approved library's creator becomes its first admin (ADR-0013, D13.1).
 - Joining an existing library with an invite needs no approval.
@@ -63,6 +63,5 @@ Supersedes D1.1.
 
 ## Open questions
 
-- **Pending requests:** how whoever runs the server learns that a library is waiting for approval.
 - **Deleting:** how an admin deletes a library and its uploaded originals, including any grace period.
 - **Getting data out:** how admins take a whole library elsewhere, with its originals in bulk and its curated metadata, since only the server operator can reach database backups. This has to be settled alongside D7.4.

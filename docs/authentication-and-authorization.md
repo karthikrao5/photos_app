@@ -1,6 +1,6 @@
 # Authentication and authorization
 
-How people prove who they are (authentication), and what each of them may do (authorization). This page summarizes the decisions in ADR-0006, ADR-0009, ADR-0010, ADR-0011 and ADR-0013. If it ever disagrees with an ADR, the ADR is right.
+How people prove who they are (authentication), and what each of them may do (authorization). This page summarizes the decisions in ADR-0006, ADR-0009, ADR-0010, ADR-0011, ADR-0012 and ADR-0013. If it ever disagrees with an ADR, the ADR is right.
 
 ## Who can use the app
 
@@ -58,9 +58,9 @@ There's no site-wide administrator account in the app. Tasks that affect the who
 
 | Role | In short |
 |---|---|
-| **Admin** | Runs the library: everything an editor can do, plus scanning folders, downloading originals, invites, members, roles, and deleting the library. A library can have several admins, and always keeps at least one |
-| **Editor** | Curates the library and manages share codes |
-| **Viewer** | Browses and searches the whole library, read-only, with the same detail an editor sees |
+| **Admin** | Runs the library: everything an editor can do, plus scanning folders, library settings, invites, members, roles, and deleting the library. A library can have several admins, and always keeps at least one |
+| **Editor** | Everything a viewer can do, plus curating the library and managing share codes |
+| **Viewer** | Browses and searches the whole library, read-only, with full detail, and downloads originals |
 
 *ADR-0013, D13.1*
 
@@ -72,6 +72,7 @@ There's no site-wide administrator account in the app. Tasks that affect the who
 |---|:-:|:-:|:-:|:-:|
 | Browse the timeline, folders and albums | ✓ | ✓ | ✓ | granted albums only |
 | Search the library | ✓ | ✓ | ✓ | — |
+| Download originals | ✓ | ✓ | ✓ | — |
 | See titles, captions, dates and people | ✓ | ✓ | ✓ | ✓ |
 | See tags, location, camera details and file paths | ✓ | ✓ | ✓ | — |
 | See rejected and trashed items | ✓ | ✓ | ✓ | — |
@@ -80,7 +81,7 @@ There's no site-wide administrator account in the app. Tasks that affect the who
 | Reject, trash and restore | ✓ | ✓ | — | — |
 | Forget missing items | ✓ | ✓ | — | — |
 | Scan indexed folders, or rescan them for new files | ✓ | — | — | — |
-| Download originals | ✓ | — | — | — |
+| Change library settings, such as the default time zone | ✓ | — | — | — |
 | Create device passwords for phone backup | ✓ | ✓ | — | — |
 | Create, change and delete share codes | ✓ | ✓ | — | — |
 | See storage usage and quota warnings | ✓ | ✓ | — | — |
@@ -109,15 +110,17 @@ An account that belongs to no library can do only the first two.
 
 | Command | Notes |
 |---|---|
-| List, approve and decline pending libraries | Shows each library's name and its creator's email address |
+| List server actions | Open ones, oldest first, each with its kind and status (open, done or declined): libraries awaiting approval and backup problems |
+| Approve or decline a pending library | Shows the library's name and its creator's email address, and resolves its server action |
 | Change a library's storage quota | The deployment's default may be unlimited |
 | Disable or re-enable an account | Ends its sessions and device passwords |
 | Relink an account to a new identity | For a replaced provider, or someone who lost access to their identity |
+| Back up now, show backup status, restore | Backups cover the whole installation. Libraries have no backup settings, and no screen in the app shows backups |
 
 - No command shows a library's photos, metadata, albums or share codes.
 - Anyone with direct access to the server or database could still read the data. The app just offers no way to do it.
 
-*ADR-0011, D11.2; ADR-0010, D10.5*
+*ADR-0011, D11.2; ADR-0012, D12.7; ADR-0010, D10.5*
 
 ## How people join
 
@@ -158,6 +161,7 @@ An account that belongs to no library can do only the first two.
 
 ## Not yet decided
 
-- **Library settings:** who can change library-wide settings, such as the default time zone. No ADR assigns them to a role, so this page doesn't list them yet.
+- **Download limits:** whether downloads of originals are limited, for example by a quota per member (ADR-0013).
+- **Notifications:** whether server actions notify whoever runs the server (ADR-0011).
 - **Getting data out:** how admins take a whole library elsewhere, with originals in bulk and curated metadata (ADR-0010).
 - **Second factor:** whether library admins can require one of their members (ADR-0011).
