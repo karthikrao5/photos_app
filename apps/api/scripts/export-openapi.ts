@@ -44,6 +44,11 @@ const app = await buildApp({
     missing: { list: unused, backupAge: unused, forget: unused },
     duplicates: { list: unused, all: unused },
   },
+  members: {
+    members: new Proxy({}, { get: () => unused }) as never,
+    redeem: unused,
+    publicUrl: 'http://localhost:8080',
+  },
   organize: {
     albums: { list: unused, get: unused, create: unused, update: unused, remove: unused },
     folders: { get: unused },

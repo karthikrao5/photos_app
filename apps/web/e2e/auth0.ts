@@ -137,9 +137,18 @@ export async function deleteUsers(
  * there), and the consent screen Auth0 shows for localhost callbacks. Works for both the
  * login and the signup screens, one-step or identifier-first.
  */
-export async function universalLogin(page: Page, user: TestUser): Promise<void> {
+export async function universalLogin(
+  page: Page,
+  user: TestUser,
+  opts: { existing?: boolean } = {},
+): Promise<void> {
   const host = new URL(issuer()).host;
   await page.waitForURL((u) => u.host === host, { timeout: 20_000 });
+  // An invite link opens the sign-up screen; an existing user follows its "Log in" link.
+  if (opts.existing && new URL(page.url()).pathname.includes('/signup')) {
+    await page.locator('a[href*="/u/login"]').first().click();
+    await page.waitForURL((u) => u.pathname.includes('/login'), { timeout: 20_000 });
+  }
   const email = page.locator('input[name="username"], input[name="email"]').first();
   await email.waitFor({ timeout: 20_000 });
   await email.fill(user.email);

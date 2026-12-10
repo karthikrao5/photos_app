@@ -130,6 +130,50 @@ export const memberships = pgTable(
 );
 
 /**
+ * Library invites (ADR-0013, D13.2): a code or link that makes whoever redeems it a member with
+ * the invite's role. Only a hash of the code is stored. Revoking stops new joins; members who
+ * already joined stay.
+ */
+export const libraryInvites = pgTable(
+  'library_invites',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    libraryId: libraryId(),
+    role: memberRole().notNull(),
+    codeHash: text().notNull().unique(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    /** Null: unlimited. */
+    maxUses: integer(),
+    uses: integer().notNull().default(0),
+    createdBy: uuid().references((): AnyPgColumn => accounts.id, { onDelete: 'set null' }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [libraryKey('library_invites', t)],
+);
+
+/** Who joined with which invite, for the invites list (D13.2). */
+export const libraryInviteUses = pgTable(
+  'library_invite_uses',
+  {
+    libraryId: childLibraryId(),
+    inviteId: uuid().notNull(),
+    accountId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => accounts.id, { onDelete: 'cascade' }),
+    joinedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.inviteId, t.accountId] }),
+    foreignKey({
+      name: 'library_invite_uses_invite_id_fk',
+      columns: [t.libraryId, t.inviteId],
+      foreignColumns: [libraryInvites.libraryId, libraryInvites.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
  * Work waiting on whoever runs the server (ADR-0011, D11.2), listed and resolved by server
  * commands. The app role may only insert: it can raise actions, never read them.
  */

@@ -216,7 +216,15 @@ describe('library routes', () => {
     );
     expect((await get(`/api/libraries/${pending}/counts`)).statusCode).toBe(404);
 
-    // Not a member: 404, like a library that doesn't exist.
+    // Not a member: 404, like a library that doesn't exist. (Another admin stands in: a
+    // library always keeps one.)
+    const standIn = '55555555-5555-4555-8555-555555555555';
+    await owner.db.execute(
+      sql`insert into accounts (id, email) values (${standIn}, 'stand-in@example.com') on conflict do nothing`,
+    );
+    await owner.db.execute(
+      sql`insert into memberships (library_id, account_id, role) values (${OTHER_LIBRARY_ID}, ${standIn}, 'admin') on conflict do nothing`,
+    );
     await owner.db.execute(
       sql`delete from memberships where library_id = ${OTHER_LIBRARY_ID} and account_id = ${TEST_ACCOUNT_ID}`,
     );
@@ -225,6 +233,9 @@ describe('library routes', () => {
     } finally {
       await owner.db.execute(
         sql`insert into memberships (library_id, account_id, role) values (${OTHER_LIBRARY_ID}, ${TEST_ACCOUNT_ID}, 'admin')`,
+      );
+      await owner.db.execute(
+        sql`delete from memberships where library_id = ${OTHER_LIBRARY_ID} and account_id = ${standIn}`,
       );
     }
   });

@@ -17,7 +17,7 @@ import { TEST_LIBRARY_ID } from './db/ids.ts';
 /** `/api/<library route>` → `/api/libraries/<test library>/<library route>` (plan M1). */
 export function libUrl(url: string, libraryId = TEST_LIBRARY_ID): string {
   return url.replace(
-    /^\/api\/(?!auth\/|public\/|me$|ready|health|libraries|docs)/,
+    /^\/api\/(?!auth\/|public\/|me$|ready|health|libraries|library-invites\/|docs)/,
     `/api/libraries/${libraryId}/`,
   );
 }
@@ -292,6 +292,11 @@ export async function buildTestApp(
     maintenance: overrides.maintenance ?? {
       missing: { list: unavailable, backupAge: unavailable, forget: unavailable },
       duplicates: { list: unavailable, all: unavailable },
+    },
+    members: overrides.members ?? {
+      members: new Proxy({}, { get: () => unavailable }) as never,
+      redeem: unavailable,
+      publicUrl: TEST_PUBLIC_URL,
     },
     auth: {
       sessions,

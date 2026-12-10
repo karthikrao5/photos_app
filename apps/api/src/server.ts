@@ -12,6 +12,7 @@ import { createHmac } from 'node:crypto';
 import { createAccountStore } from './auth/accounts.ts';
 import { createOidc, parseParams } from './auth/oidc.ts';
 import { createSessionStore } from './auth/sessions.ts';
+import { createMembersService, redeemLibraryInvite } from './library/members.ts';
 import { createInviteService, findInviteByCode } from './sharing/invites.ts';
 import { createLibrariesService } from './library/libraries.ts';
 import { libraryDataDir, libraryJob } from './jobs/library-jobs.ts';
@@ -99,6 +100,11 @@ const app = await buildApp({
       if (invite) await withLibrary(pool, invite.libraryId, null, () => invites.touch(invite.id));
       return invite;
     },
+  },
+  members: {
+    members: createMembersService(lib),
+    redeem: (accountId, code) => redeemLibraryInvite(pool, accountId, code),
+    publicUrl: signIn.publicUrl,
   },
   photosDirHost: config.PHOTOS_DIR_HOST,
   logger: { level: config.LOG_LEVEL },

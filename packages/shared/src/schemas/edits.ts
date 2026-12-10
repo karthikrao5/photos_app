@@ -109,6 +109,11 @@ export const Operation = z.object({
   undoOf: z.string().nullable(),
   undoable: z.boolean(),
   undone: z.boolean(),
+  /**
+   * Who made it, in history lists (ADR-0013, D13.1): a name or email, or null for someone who
+   * is no longer a member.
+   */
+  by: z.string().nullable().optional(),
 });
 export type Operation = z.infer<typeof Operation>;
 

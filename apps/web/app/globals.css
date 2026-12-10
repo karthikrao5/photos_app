@@ -1655,3 +1655,22 @@ ul.plain {
   justify-content: space-between;
   align-items: center;
 }
+table.plain-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+table.plain-table td,
+table.plain-table th {
+  padding: 0.5rem 0.5rem 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.code-once {
+  font-family: ui-monospace, monospace;
+  font-size: 1.25rem;
+  letter-spacing: 0.05em;
+}
+.row.wrap {
+  flex-wrap: wrap;
+}

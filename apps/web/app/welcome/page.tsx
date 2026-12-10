@@ -1,14 +1,15 @@
 import { redirect } from 'next/navigation';
 import { AccountMenu } from '@/components/account-menu';
 import { CreateLibraryForm } from '@/components/create-library-form';
+import { JoinWithCodeForm } from '@/components/join-library';
 import { formatDateTime } from '@/lib/format';
 import { homeLibrary, requireAccount } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * For an account with no library yet (ADR-0010, D10.3): ask for one, or wait for the one asked
- * for. Joining someone else's library with an invite comes with library invites (ADR-0013).
+ * For an account with no library yet (ADR-0010 D10.2–D10.3): join one with an invite code, or
+ * ask for one of your own and wait for it.
  */
 export default async function WelcomePage() {
   const me = await requireAccount('/welcome');
@@ -42,13 +43,8 @@ export default async function WelcomePage() {
           </section>
           <section>
             <h2>Join a library</h2>
-            <label>
-              Invite code
-              <input disabled placeholder="Not available yet" aria-describedby="join-help" />
-            </label>
-            <p className="muted small" id="join-help">
-              Joining with an invite code isn’t available yet.
-            </p>
+            <p className="muted">Someone who runs a library can give you a code or link.</p>
+            <JoinWithCodeForm />
           </section>
         </>
       )}

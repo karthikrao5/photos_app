@@ -57,6 +57,7 @@ Decisions are in [ADR-0010](docs/adr/0010-multi-user-service-and-library-tenancy
   3. Put its domain (`https://<tenant>.<region>.auth0.com/`), client ID and secret in `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, and the app's address in `PUBLIC_URL`.
 - **Verified emails only:** an account is created on the first sign-in with a verified email. It's tied to the provider's identity, not the email, so changing your email keeps your account.
 - **Libraries:** a new account asks for a library, which waits for approval by a server command. Whoever asked becomes its admin. Each library gets `DEFAULT_LIBRARY_QUOTA` (empty: unlimited).
+- **Members** (ADR-0013): admins invite people from Settings → Members with a code or a `/join/<code>` link, choosing the role (viewer, editor or admin), how long it lasts (7 days by default) and how many times it can be used (once by default). Opening the link signs the person up or in and joins them. Admins change roles and remove members; a library always keeps at least one admin. Anyone can leave a library from their account page.
 - **Server commands** (`docker compose exec api node dist/cli.js <command>`), for whoever runs the server; none of them shows a library's contents:
 
   | Command                                                      | Does                                                              |

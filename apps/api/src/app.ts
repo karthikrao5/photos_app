@@ -25,6 +25,7 @@ import { browseRoutes } from './routes/browse.ts';
 import { type CurationApi, editRoutes } from './routes/edits.ts';
 import { type LibraryApi, libraryRoutes } from './routes/library.ts';
 import { mediaRoutes } from './routes/media.ts';
+import { memberRoutes, type MembersDeps, redeemRoutes } from './routes/members.ts';
 import { systemRoutes, type SystemRoutesOptions } from './routes/system.ts';
 
 export interface AppDeps extends SystemRoutesOptions {
@@ -39,6 +40,7 @@ export interface AppDeps extends SystemRoutesOptions {
   organize: OrganizeApi;
   maintenance: MaintenanceApi;
   share: ShareDeps;
+  members: MembersDeps;
   /** The photos folder's path on the host, for the Empty trash export (D4.6). */
   photosDirHost?: string;
   logger?: FastifyServerOptions['logger'];
@@ -106,6 +108,7 @@ export async function buildApp(deps: AppDeps) {
     libraries: deps.libraries,
     accounts: deps.auth.accounts,
   });
+  await app.register(redeemRoutes, { prefix: '/api', ...deps.members });
 
   // Everything about one library's contents (plan M1, src/routes/scoping.ts).
   await app.register(
@@ -127,6 +130,7 @@ export async function buildApp(deps: AppDeps) {
       await lib.register(editRoutes, { curation: deps.curation });
       await lib.register(albumRoutes, { organize: deps.organize });
       await lib.register(inviteRoutes, { share: deps.share });
+      await lib.register(memberRoutes, deps.members);
       await lib.register(maintenanceRoutes, {
         maintenance: deps.maintenance,
         photosDirHost: deps.photosDirHost,

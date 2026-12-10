@@ -27,13 +27,23 @@ export default async function SettingsPage({ params }: { params: Promise<{ libra
     <main className="narrow">
       <h1>Settings</h1>
       <p className="muted">
-        {library.name} · you’re {library.role === 'admin' ? 'an' : 'a'} {library.role}
+        {library.name} · you’re {library.role === 'viewer' ? 'a' : 'an'} {library.role}
       </p>
 
       {admin && settings && (
         <section>
           <h2>Library</h2>
           <LibrarySettingsForm initial={settings} />
+        </section>
+      )}
+
+      {admin && (
+        <section>
+          <h2>Members</h2>
+          <p className="muted">
+            Who can see and curate this library, and invites for new members.{' '}
+            <Link href={lib.href('/settings/members')}>Manage members</Link>
+          </p>
         </section>
       )}
 

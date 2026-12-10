@@ -110,6 +110,14 @@ async function openScope<T>(
 }
 
 /**
+ * Runs `fn` outside the current scope, so it can open a scope of its own: redeeming a library
+ * invite starts in the account's scope and joins in the invite's library.
+ */
+export function outsideScope<T>(fn: () => Promise<T>): Promise<T> {
+  return storage.exit(fn);
+}
+
+/**
  * Runs independent queries of the current library at the same time: the first on the scope's
  * own connection, the others on sibling connections set to the same library. (One connection
  * runs its queries one after another, so `Promise.all` alone would add their times up.)

@@ -17,6 +17,7 @@ export const ROUTE_ROLES: Record<string, RouteAccess> = {
   'GET /api/me': 'account',
   'GET /api/libraries': 'account',
   'POST /api/libraries': 'account',
+  'POST /api/library-invites/redeem': 'account',
 
   // One library (plan M1)
   'GET /api/libraries/:libraryId': 'library:viewer',
@@ -52,6 +53,13 @@ export const ROUTE_ROLES: Record<string, RouteAccess> = {
   'PATCH /api/libraries/:libraryId/albums/:id': 'library:editor',
   'DELETE /api/libraries/:libraryId/albums/:id': 'library:editor',
   'POST /api/libraries/:libraryId/missing/forget': 'library:editor',
+  'GET /api/libraries/:libraryId/members': 'library:admin',
+  'PATCH /api/libraries/:libraryId/members/:accountId': 'library:admin',
+  'DELETE /api/libraries/:libraryId/members/:accountId': 'library:admin',
+  'POST /api/libraries/:libraryId/leave': 'library:viewer',
+  'GET /api/libraries/:libraryId/members/invites': 'library:admin',
+  'POST /api/libraries/:libraryId/members/invites': 'library:admin',
+  'DELETE /api/libraries/:libraryId/members/invites/:id': 'library:admin',
   'GET /api/libraries/:libraryId/invites': 'library:editor',
   'POST /api/libraries/:libraryId/invites': 'library:editor',
   'PATCH /api/libraries/:libraryId/invites/:id': 'library:editor',

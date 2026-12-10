@@ -36,6 +36,7 @@ export function AccountMenu({ me, libraryId }: { me: MeResponse; libraryId?: str
             ))}
           </ul>
         )}
+        <Link href="/account">Account</Link>
         <button type="button" className="link" disabled={busy} onClick={() => run(false)}>
           Sign out
         </button>
@@ -50,5 +51,22 @@ export function AccountMenu({ me, libraryId }: { me: MeResponse; libraryId?: str
         </button>
       </div>
     </details>
+  );
+}
+
+/** "Sign out all devices" (D11.3), on the account page. */
+export function SignOutEverywhereButton() {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        void signOut(true).catch(() => setBusy(false));
+      }}
+    >
+      Sign out all devices
+    </button>
   );
 }

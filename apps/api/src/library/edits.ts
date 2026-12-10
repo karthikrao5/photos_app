@@ -73,6 +73,8 @@ export interface OperationSummary {
   undoOf: string | null;
   undoable: boolean;
   undone: boolean;
+  /** Who made it (history lists only): name or email; null for a former member. */
+  by?: string | null;
 }
 
 export interface EditResult {
@@ -443,6 +445,7 @@ function toSummary(
   op: Omit<typeof editOperations.$inferSelect, 'libraryId' | 'accountId'>,
   floorSeq: number,
   undone: boolean,
+  by?: string | null,
 ): OperationSummary {
   const recent = op.createdAt.getTime() > Date.now() - UNDO_DAYS * 86_400_000 || op.seq >= floorSeq;
   return {
@@ -454,6 +457,7 @@ function toSummary(
     undoOf: op.undoOf,
     undoable: recent && !undone && op.kind !== 'forget',
     undone,
+    ...(by !== undefined ? { by } : {}),
   };
 }
 
@@ -807,7 +811,21 @@ export function createEditService(db: Db, envTz: string) {
       .limit(limit);
     const floor = await undoFloorSeq(db);
     const undone = await undoneSet(ops.map((o) => o.id));
-    return ops.map((o) => toSummary(o, floor, undone.has(o.id)));
+    const names = await accountNames(ops.map((o) => o.accountId));
+    return ops.map((o) => toSummary(o, floor, undone.has(o.id), names.get(o.accountId) ?? null));
+  }
+
+  /**
+   * Display names of the accounts that made operations. Row-level security shows only this
+   * library's members, so a former member's operations come back without a name.
+   */
+  async function accountNames(ids: string[]): Promise<Map<string, string>> {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return new Map();
+    const rows = await db.execute<{ id: string; name: string }>(
+      sql`select id, coalesce(name, email) as name from accounts where id = any(${uuidArray(unique)})`,
+    );
+    return new Map(rows.rows.map((r) => [r.id, r.name]));
   }
 
   async function undoneSet(opIds: string[]): Promise<Set<string>> {
@@ -829,6 +847,7 @@ export function createEditService(db: Db, envTz: string) {
         itemCount: editOperations.itemCount,
         createdAt: editOperations.createdAt,
         undoOf: editOperations.undoOf,
+        accountId: editOperations.accountId,
         field: editChanges.field,
         old: editChanges.old,
         new: editChanges.new,
@@ -849,6 +868,7 @@ export function createEditService(db: Db, envTz: string) {
     }
     const floor = await undoFloorSeq(db);
     const undone = await undoneSet([...new Set(rows.map((r) => r.opId))]);
+    const by = await accountNames(rows.map((r) => r.accountId));
     const ops = new Map<
       string,
       {
@@ -872,6 +892,7 @@ export function createEditService(db: Db, envTz: string) {
             },
             floor,
             undone.has(r.opId),
+            by.get(r.accountId) ?? null,
           ),
           changes: [],
         });

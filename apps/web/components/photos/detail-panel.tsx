@@ -343,6 +343,7 @@ export function DetailPanel({ d }: { d: ItemDetail }) {
                 <span className="muted">
                   {' '}
                   · {formatDateTime(e.operation.createdAt)}
+                  {e.operation.by !== undefined && ` · ${e.operation.by ?? 'a former member'}`}
                   {e.operation.itemCount > 1 &&
                     ` · ${e.operation.itemCount.toLocaleString()} items`}
                   {e.operation.undone && ' · undone'}
