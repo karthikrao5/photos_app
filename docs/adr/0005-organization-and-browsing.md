@@ -1,6 +1,6 @@
 # ADR-0005: Organization and browsing: albums, folders, timeline, search
 
-- **Status:** Accepted (D5.5 Proposed)
+- **Status:** Accepted (D5.4 superseded by ADR-0016; D5.5 Proposed, its People view superseded by ADR-0016)
 - **Date:** 2026-11-29
 
 ## Context
@@ -33,7 +33,7 @@ The drive's folder tree changes between scans (ADR-0002). Hand-made organization
 - Approximate dates sit at the start of their range with a marker; undated items have their own section (ADR-0003, D3.3).
 - Scrolling stays smooth across 100k items.
 
-### D5.4 Search
+### D5.4 Search (Superseded by ADR-0016)
 
 - **One search box.** Plain text matches titles, captions, tags, people, album names and folder names.
 - **Typed filters** become removable chips:
@@ -44,7 +44,7 @@ The drive's folder tree changes between scans (ADR-0002). Hand-made organization
 - Results are a normal grid, ready for bulk edit, triage or adding to an album (ADR-0004).
 - Results update as the owner types and stay responsive at 100k items.
 
-### D5.5 Planned browsing features (Proposed)
+### D5.5 Planned browsing features (Proposed; People view superseded by ADR-0016)
 
 Smart albums (reusing the D5.4 search language), nested albums, a map view, and a People view (with face detection).
 

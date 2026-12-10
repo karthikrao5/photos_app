@@ -20,6 +20,8 @@ Related decisions are grouped into one record, each with a short ID (e.g. `D2.3`
 | [0012](0012-uploaded-originals-and-phone-backup.md) | Uploaded originals and phone backup | Accepted |
 | [0013](0013-library-members-and-invites.md) | Library members and invites | Accepted |
 | [0014](0014-originals-folder-and-folder-upload.md) | Originals folder and folder upload | Accepted |
+| [0015](0015-photo-analysis.md) | Photo analysis | Accepted |
+| [0016](0016-faces-places-and-natural-language-search.md) | Faces, places and natural-language search | Accepted |
 
 ## Conventions
 

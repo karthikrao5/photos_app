@@ -1,6 +1,6 @@
 # ADR-0001: Product scope and audience
 
-- **Status:** Accepted (D1.1 superseded by ADR-0010; D1.6 Proposed, its phone backup superseded by ADR-0012)
+- **Status:** Accepted (D1.1 superseded by ADR-0010; D1.6 Proposed, its phone backup superseded by ADR-0012, its face detection and People view by ADR-0016)
 - **Date:** 2026-11-29
 
 ## Context
@@ -43,7 +43,7 @@ The app must stay fast with **10,000 to 100,000 images**. Browsing, selecting, s
 - A private, owner-only interface (ADR-0006)
 - Database backups (ADR-0007)
 
-### D1.6 Planned capabilities (Proposed; phone backup superseded by ADR-0012)
+### D1.6 Planned capabilities (Proposed; phone backup superseded by ADR-0012; face detection and People view superseded by ADR-0016)
 
 The direction is agreed, but each needs its own accepted decision before it's part of the product. Accepted decisions must not make any of them impractical.
 
