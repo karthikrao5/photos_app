@@ -1,6 +1,6 @@
 # ADR-0009: Owner sign-in and share invite codes
 
-- **Status:** Accepted (D9.3–D9.5 Proposed)
+- **Status:** Accepted (D9.1–D9.2 superseded by ADR-0011; D9.3–D9.5 Proposed)
 - **Date:** 2026-12-08
 
 ## Context
@@ -13,7 +13,7 @@ Two needs refine this:
 
 ## Decisions
 
-### D9.1 Built-in owner sign-in
+### D9.1 Built-in owner sign-in (Superseded by ADR-0011)
 
 - On first run, before the library can be used, the app asks the owner to **create a password**. After that, the setup screen is gone.
 - Every owner page requires sign-in. Signing in from a device keeps it signed in until the owner signs out, or after 30 days without use.
@@ -21,7 +21,7 @@ Two needs refine this:
 - Repeated failed sign-ins are slowed down.
 - There is no email-based recovery. A forgotten password is reset with a documented command run on the server, which only someone with access to the deployment can do.
 
-### D9.2 External identity provider
+### D9.2 External identity provider (Superseded by ADR-0011)
 
 - Owner sign-in can be **delegated to an external identity provider** using a standard protocol (OpenID Connect), instead of the built-in password.
 - There is still **exactly one owner**: only the configured identity from the provider is let in, and every other identity is refused. This does not add users or roles (ADR-0001, D1.1).

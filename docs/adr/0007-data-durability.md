@@ -1,6 +1,6 @@
 # ADR-0007: Data durability and portability
 
-- **Status:** Accepted
+- **Status:** Accepted (D7.1 superseded by ADR-0012)
 - **Date:** 2026-11-29
 
 ## Context
@@ -17,7 +17,7 @@ There is no metadata export (ADR-0001, D1.7), so the database is the only record
 
 ## Decisions
 
-### D7.1 Backups are required
+### D7.1 Backups are required (Superseded by ADR-0012)
 
 - The deployment includes **automatic, scheduled database backups** to an owner-configured location, separate from the database's own storage.
 - Backups roll; the default keeps daily backups for at least two weeks.

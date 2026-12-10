@@ -1,6 +1,6 @@
 # ADR-0002: Originals are read-only; ingest by indexing in place
 
-- **Status:** Accepted (D2.7 Proposed)
+- **Status:** Accepted (D2.7 superseded by ADR-0012)
 - **Date:** 2026-11-29
 
 ## Context
@@ -56,7 +56,7 @@ The app lists content found at more than one path, so the owner can clean up the
 - Other files (video, RAW, documents) are ignored, but counted in the scan summary.
 - Images are displayed with their embedded orientation applied.
 
-### D2.7 Other ingest paths (Proposed)
+### D2.7 Other ingest paths (Superseded by ADR-0012)
 
 Browser upload and phone backup (ADR-0001, D1.6) need app-managed or designated storage for originals, with the same guarantees: immutable, and kept separate from metadata. Moving that storage to S3-compatible object storage must remain possible without changing product behavior.
 

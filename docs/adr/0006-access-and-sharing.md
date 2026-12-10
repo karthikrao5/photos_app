@@ -1,6 +1,6 @@
 # ADR-0006: Access and sharing
 
-- **Status:** Accepted (D6.3 superseded by ADR-0009; D6.4 Proposed; D6.5 open)
+- **Status:** Accepted (D6.1 superseded by ADR-0010 and ADR-0011; D6.3 superseded by ADR-0009; D6.4 Proposed; D6.5 superseded by ADR-0011)
 - **Date:** 2026-11-29
 
 ## Context
@@ -11,7 +11,7 @@ How to expose it is undecided: the whole app behind a reverse proxy, or only the
 
 ## Decisions
 
-### D6.1 The owner interface is private
+### D6.1 The owner interface is private (Superseded by ADR-0010 and ADR-0011)
 
 - A single owner login protects every owner page.
 - The owner interface is designed to be reachable only on a private network (LAN or VPN), not the internet (see D6.5).
@@ -39,7 +39,7 @@ How to expose it is undecided: the whole app behind a reverse proxy, or only the
 | People's names | File paths, camera details, other extracted metadata |
 | | Downloads of any kind |
 
-### D6.5 Exposure decision (open)
+### D6.5 Exposure decision (Superseded by ADR-0011)
 
 To be decided before share links are accepted. If the owner interface becomes internet-facing, owner authentication must first gain a second factor or passkeys, plus rate limiting.
 

@@ -15,6 +15,10 @@ Related decisions are grouped into one record, each with a short ID (e.g. `D2.3`
 | [0007](0007-data-durability.md) | Data durability and portability | Accepted |
 | [0008](0008-video-and-live-photos.md) | Video and Live Photos | Proposed |
 | [0009](0009-owner-sign-in-and-share-invites.md) | Owner sign-in and share invite codes | Accepted |
+| [0010](0010-multi-user-service-and-library-tenancy.md) | Multi-user service and library tenancy | Accepted |
+| [0011](0011-sign-in-and-device-passwords.md) | Sign-in and device passwords | Accepted |
+| [0012](0012-uploaded-originals-and-phone-backup.md) | Uploaded originals and phone backup | Accepted |
+| [0013](0013-library-members-and-invites.md) | Library members and invites | Accepted |
 
 ## Conventions
 

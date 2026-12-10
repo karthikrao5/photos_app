@@ -1,6 +1,6 @@
 # ADR-0001: Product scope and audience
 
-- **Status:** Accepted (D1.6 Proposed)
+- **Status:** Accepted (D1.1 superseded by ADR-0010; D1.6 Proposed, its phone backup superseded by ADR-0012)
 - **Date:** 2026-11-29
 
 ## Context
@@ -11,7 +11,7 @@ Many features are desirable (faces, maps, sharing, video, smart albums). Pursuin
 
 ## Decisions
 
-### D1.1 Audience
+### D1.1 Audience (Superseded by ADR-0010)
 
 - The app has a **single owner** who curates the library.
 - Outside viewers without accounts may see shared albums, only through view-only share links (ADR-0006).
@@ -43,7 +43,7 @@ The app must stay fast with **10,000 to 100,000 images**. Browsing, selecting, s
 - A private, owner-only interface (ADR-0006)
 - Database backups (ADR-0007)
 
-### D1.6 Planned capabilities (Proposed)
+### D1.6 Planned capabilities (Proposed; phone backup superseded by ADR-0012)
 
 The direction is agreed, but each needs its own accepted decision before it's part of the product. Accepted decisions must not make any of them impractical.
 
