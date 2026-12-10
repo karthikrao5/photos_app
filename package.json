@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @photos/api --filter @photos/web run \"/^dev/\"",
+    "dev": "pnpm --parallel --filter @photos/api --filter @photos/web run \"/^dev(:worker)?$/\"",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
