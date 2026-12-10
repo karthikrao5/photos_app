@@ -195,8 +195,19 @@ export const serverActions = pgTable(
     resolvedAt: timestamp({ withTimezone: true }),
     /** The server command that resolved it. */
     resolvedBy: text(),
+    /**
+     * What a backup problem is about ('database', 'originals'): one open action per topic, so
+     * a repeat doesn't raise another, and the next success resolves it (D12.7).
+     */
+    topic: text(),
   },
-  (t) => [index().on(t.status, t.createdAt), index().on(t.libraryId)],
+  (t) => [
+    index().on(t.status, t.createdAt),
+    index().on(t.libraryId),
+    uniqueIndex('server_actions_open_topic_key')
+      .on(t.topic)
+      .where(sql`status = 'open' and topic is not null`),
+  ],
 );
 
 /**
@@ -299,6 +310,14 @@ export const backupRuns = pgTable(
     error: text(),
     /** Set when retention deleted the file. */
     prunedAt: timestamp({ withTimezone: true }),
+    /**
+     * How uploaded originals were protected after this backup (D12.7): verified (versioning
+     * on), copied, external (left to the operator), or failed.
+     */
+    protectionStatus: text(),
+    /** With ORIGINALS_PROTECTION=copy: originals copied by this run, and their bytes. */
+    originalsCopied: integer(),
+    originalsBytes: bigint({ mode: 'number' }),
   },
   (t) => [index().on(t.startedAt)],
 );

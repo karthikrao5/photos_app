@@ -124,6 +124,12 @@ const Env = z.object({
    */
   TRUST_PROXY: z.string().default('loopback,linklocal,uniquelocal'),
   BACKUP_SCHEDULE: z.string().min(1).default('0 3 * * *'),
+  /**
+   * How uploaded originals are protected (ADR-0012, D12.7): `versioning` on the main bucket
+   * (checked daily), `copy` to the backup bucket after each database backup, or `external`
+   * (replication the operator runs elsewhere; not verified by the app).
+   */
+  ORIGINALS_PROTECTION: z.enum(['versioning', 'copy', 'external']).default('versioning'),
   BACKUP_RETENTION_DAYS: z.coerce.number().int().min(1).default(14),
   /** Timezone for the backup schedule. */
   TZ: z.string().default('UTC'),

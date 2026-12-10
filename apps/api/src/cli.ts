@@ -32,6 +32,7 @@ import { createBlobStore, initBuckets } from './storage/blob-store.ts';
 import { createDb, type Db } from './db/client.ts';
 import { runMigrations } from './db/migrations.ts';
 import { Queues } from './jobs/queues.ts';
+import { copyOriginals, lastProtectedAt, missingOriginals } from './backups/protection.ts';
 import { collectStatus, createSystemChecks } from './system/checks.ts';
 
 // Server commands (ADR-0011, D11.2), for whoever runs the server. Run inside a container, e.g.
@@ -157,7 +158,7 @@ const commands: Record<string, Command> = {
   },
   'backup:run': {
     usage: 'backup:run',
-    help: 'Back up the database now (ADR-0012, D12.7); the worker runs it. Waits for the result.',
+    help: 'Back up the database now, then protect uploaded originals (ADR-0012, D12.7); the worker runs it. Waits for the result.',
     async run({ db, config }) {
       const since = new Date();
       const boss = new PgBoss({
@@ -178,8 +179,15 @@ const commands: Record<string, Command> = {
         const run = (await listRuns(db, 5)).find(
           (r) => r.trigger === 'manual' && r.startedAt >= since && r.status !== 'running',
         );
-        if (run?.status === 'succeeded') {
+        // Done once uploaded originals are dealt with too (D12.7).
+        if (run?.status === 'succeeded' && run.protectionStatus) {
           console.log(`Backup ${run.fileName} written (${run.sizeBytes} bytes).`);
+          console.log(
+            `Uploaded originals: ${run.protectionStatus}${run.originalsCopied !== null ? `, ${run.originalsCopied} copied` : ''}.`,
+          );
+          if (run.protectionStatus === 'failed') {
+            throw new CommandError('Uploaded originals are not protected: see `actions`.');
+          }
           return;
         }
         if (run?.status === 'failed') throw new CommandError(`Backup failed: ${run.error}`);
@@ -197,10 +205,19 @@ const commands: Record<string, Command> = {
       console.log(
         `Backups: ${h.state}${h.lastSuccessAt ? `, last success ${ago(h.lastSuccessAt)}` : ''}. Schedule ${config.BACKUP_SCHEDULE} (${config.TZ}), kept ${config.BACKUP_RETENTION_DAYS} days.`,
       );
+      const protectedAt = await lastProtectedAt(db);
+      console.log(
+        config.ORIGINALS_PROTECTION === 'external'
+          ? 'Uploaded originals: protection external (replication outside the app; not verified by the app).'
+          : `Uploaded originals: protection ${config.ORIGINALS_PROTECTION}, ${protectedAt ? `last protected ${ago(protectedAt)}` : 'not protected yet'}.`,
+      );
       for (const r of runs) {
         const detail = r.status === 'failed' ? r.error : r.fileName;
+        const originals = r.protectionStatus
+          ? `  originals ${r.protectionStatus}${r.originalsCopied ? ` (${r.originalsCopied} copied)` : ''}`
+          : '';
         console.log(
-          `  ${r.startedAt.toISOString()}  ${r.trigger.padEnd(9)} ${r.status.padEnd(9)} ${detail ?? ''}`,
+          `  ${r.startedAt.toISOString()}  ${r.trigger.padEnd(9)} ${r.status.padEnd(9)} ${detail ?? ''}${originals}`,
         );
       }
     },
@@ -264,8 +281,8 @@ const commands: Record<string, Command> = {
     },
   },
   restore: {
-    usage: 'restore <backup> [--force]',
-    help: 'Restore a backup (a dump name from backup:list, or a dump file) over this database, then apply migrations (ADR-0007, D7.1). Refuses if libraries already hold data, unless --force. See docs/operations/restore.md.',
+    usage: 'restore <backup> [--force] [--originals]',
+    help: 'Restore a backup (a dump name from backup:list, or a dump file) over this database, then apply migrations (ADR-0012, D12.7). Refuses if libraries already hold data, unless --force. --originals also copies uploaded originals back from the backup bucket (ORIGINALS_PROTECTION=copy). Then checks that every uploaded original exists, and fails if any is missing. See docs/operations/restore.md.',
     async run({ db, config, args }) {
       const file = need(positional(args)[0], this.usage);
       if (!flag(args, 'force') && !(await isLibraryEmpty(db))) {
@@ -275,11 +292,30 @@ const commands: Record<string, Command> = {
         );
       }
       console.log(`Restoring ${path.basename(file)} …`);
-      await restoreBackup(config, createBlobStore(backupStorageSettings(config)), file);
+      const main = createBlobStore(storageSettings(config));
+      const backups = createBlobStore(backupStorageSettings(config));
+      await restoreBackup(config, backups, file);
       await runMigrations(db);
       await forgetGeneratedImages(db);
+      console.log('Database restored.');
+      if (flag(args, 'originals')) {
+        console.log(`Copying uploaded originals from ${backups.bucket} to ${main.bucket} …`);
+        const r = await copyOriginals(backups, main);
+        console.log(`  ${r.copied} copied (${(r.bytes / 1e6).toFixed(1)} MB)`);
+        for (const f of r.failed.slice(0, 20)) console.error(`  ✗ ${f.key}: ${f.error}`);
+      }
+      const missing = await missingOriginals(db, main);
+      if (missing.length) {
+        for (const k of missing.slice(0, 20)) console.error(`  missing: ${k}`);
+        throw new CommandError(
+          `${missing.length} uploaded original(s) the database refers to are not in bucket ${main.bucket}. ` +
+            (flag(args, 'originals')
+              ? 'They are not in the backup bucket either.'
+              : 'With ORIGINALS_PROTECTION=copy, re-run with --originals; with versioning, restore the objects’ earlier versions in the bucket.'),
+        );
+      }
       console.log(
-        'Restore complete. Start the api and worker; thumbnails regenerate on the next scan, or with Settings → Rebuild thumbnails.',
+        'Every uploaded original is in place. Start the api and worker: missing thumbnails are regenerated when the worker starts.',
       );
     },
   },

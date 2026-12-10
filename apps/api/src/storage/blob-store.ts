@@ -5,6 +5,7 @@ import {
   CreateBucketCommand,
   DeleteObjectCommand,
   ListObjectVersionsCommand,
+  GetBucketVersioningCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
@@ -55,6 +56,8 @@ export interface BlobStore {
   /** Removes every object under a removable prefix. */
   removePrefix(prefix: string): Promise<number>;
   isAvailable(): Promise<boolean>;
+  /** The bucket's versioning: 'Enabled', 'Suspended', or 'Off' when never turned on. */
+  versioning(): Promise<'Enabled' | 'Suspended' | 'Off'>;
 }
 
 export interface StagedObject {
@@ -258,6 +261,11 @@ export function createBlobStore(settings: S3Settings, client = s3Client(settings
         n++;
       }
       return n;
+    },
+
+    async versioning() {
+      const r = await client.send(new GetBucketVersioningCommand({ Bucket }));
+      return r.Status === 'Enabled' || r.Status === 'Suspended' ? r.Status : 'Off';
     },
 
     async isAvailable() {

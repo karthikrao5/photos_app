@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Restore drill (ADR-0007, D7.1): proves a backup brings everything back on a fresh install.
 #
-#   1. Start a stack, scan a fixture library, curate a sample (titles, tags, people, albums,
-#      trash, reject, history, a share invite).
+#   1. Start a stack (ORIGINALS_PROTECTION=copy), scan a fixture library, curate a sample
+#      (titles, tags, people, albums, trash, reject, history, a share invite), and upload a
+#      photo over WebDAV.
 #   2. Back up, and fingerprint everything a backup must hold.
-#   3. Destroy the stack and its database. Object storage, which holds the backup bucket,
-#      survives, as a backup kept elsewhere would.
+#   3. Destroy the stack, its database, and every object in the main bucket (uploaded
+#      originals and generated images). The backup bucket survives, as a backup kept
+#      elsewhere would.
 #   4. Start a fresh stack on the same photos folder and restore, following
 #      docs/operations/restore.md step by step.
 #   5. Check the fingerprint matches, the same Auth0 user signs back in to the same library,
-#      the invite still works, and thumbnails rebuild after a scan.
+#      the invite still works, the uploaded photo is back byte for byte without re-uploading,
+#      and thumbnails rebuild.
 #
 # Runs as compose project "photos-drill" on port 18080 (DRILL_PORT: it must be an allowed
 # callback in Auth0, so don't run it alongside the smoke test) and removes it, and its Auth0
@@ -31,6 +34,7 @@ PHOTOS_DIR=$WORK/photos
 COMPOSE_PROFILES=db,storage
 S3_ACCESS_KEY_ID=drill
 S3_SECRET_ACCESS_KEY=drill-storage-secret
+ORIGINALS_PROTECTION=copy
 POSTGRES_PASSWORD=drill
 APP_DB_PASSWORD=drill-app
 HTTP_PORT=$PORT
@@ -125,8 +129,8 @@ step "Starting the original stack"
 "${DC[@]}" up -d --build --wait >"$WORK/up.log" 2>&1 || { cat "$WORK/up.log"; fail "compose up failed"; }
 sign_in
 lib_id=$(post /api/libraries '{"name":"Drill library"}' | json "d['id']")
-cli libraries:approve "$lib_id" | grep -q '^Approved' || fail "approval failed"
-cli libraries:attach-folder "$lib_id" / | grep -q '^Attached' || fail "attaching the folder failed"
+cli libraries:approve "$lib_id" | grep '^Approved' >/dev/null || fail "approval failed"
+cli libraries:attach-folder "$lib_id" / | grep '^Attached' >/dev/null || fail "attaching the folder failed"
 L="/api/libraries/$lib_id"
 
 step "Scanning the fixture library"
@@ -154,6 +158,24 @@ api -X PATCH -H 'content-type: application/json' -d "{\"coverItemId\":\"${id[0]}
 code=$(post $L/invites "{\"label\":\"Grandma\",\"albumIds\":[\"$album\"]}" | json "d['code']")
 api -X PATCH -H 'content-type: application/json' -d '{"hemisphere":"south"}' "$BASE$L/settings" >/dev/null
 
+step "Uploading a photo over WebDAV (ADR-0012, D12.3)"
+dp=$(post /api/device-passwords "{\"label\":\"Drill phone\",\"libraryId\":\"$lib_id\"}")
+dp_cred="$(printf '%s' "$dp" | json "d['username']"):$(printf '%s' "$dp" | json "d['password']")"
+(cd apps/api && node --input-type=module -e "
+  import sharp from 'sharp';
+  await sharp({ create: { width: 64, height: 48, channels: 3, background: { r: $RANDOM % 256, g: 90, b: 160 } } })
+    .jpeg().withExifMerge({ IFD0: { Make: 'DrillPhone' }, IFD2: { DateTimeOriginal: '2025:05:01 10:00:00' } })
+    .toFile('$WORK/drill-upload.jpg');")
+[[ $(curl -sS -o /dev/null -w '%{http_code}' -u "$dp_cred" -T "$WORK/drill-upload.jpg" "$BASE/dav/drill-upload.jpg") == 201 ]] \
+  || fail "WebDAV upload refused"
+upload_sha=$(sha256sum "$WORK/drill-upload.jpg" | cut -d' ' -f1)
+for _ in $(seq 1 60); do
+  [[ $(psql_db -c "select status from uploads where path = 'Drill-phone/drill-upload.jpg'") == done ]] && break
+  sleep 1
+done
+upload_item=$(psql_db -c "select i.id from items i join files f on f.id = i.primary_file_id where f.path = 'Drill-phone/drill-upload.jpg'")
+[[ -n $upload_item ]] || fail "the upload wasn't processed into an item"
+
 fingerprint >"$WORK/before.txt"
 [[ $(grep -c '^op|' "$WORK/before.txt") -ge 8 ]] || fail "expected edit history: $(grep '^op|' "$WORK/before.txt")"
 grep -q '^invite|' "$WORK/before.txt" || fail "no invite in the fingerprint"
@@ -162,12 +184,22 @@ printf '  %s rows fingerprinted (%s items, %s history operations)\n' "$(wc -l <"
 
 step "Backing up"
 cli backup:run >"$WORK/backup-run.txt" 2>&1 || fail "backup:run: $(cat "$WORK/backup-run.txt")"
+grep -q '^Uploaded originals: copied, [1-9]' "$WORK/backup-run.txt" || fail "originals not copied: $(cat "$WORK/backup-run.txt")"
 backup=$(cli backup:list | head -1 | cut -d' ' -f1)
 [[ $backup == photos-*.dump ]] || fail "no dump in the backup bucket: $(cli backup:list)"
-cli backup:verify "$backup" | grep -q '^OK' || fail "backup checksum mismatch: $(cli backup:verify "$backup")"
+cli backup:verify "$backup" | grep '^OK' >/dev/null || fail "backup checksum mismatch: $(cli backup:verify "$backup")"
 echo "  $backup in the backup bucket, SHA-256 matches backup:status"
 
-step "Destroying the stack and its database"
+step "Destroying the stack, its database and the main bucket's objects"
+s3() {
+  docker run --rm --network "${PROJECT}_default" \
+    -e RCLONE_CONFIG_S3_TYPE=s3 -e RCLONE_CONFIG_S3_PROVIDER=Other \
+    -e RCLONE_CONFIG_S3_ENDPOINT=http://storage:8333 -e RCLONE_CONFIG_S3_ACCESS_KEY_ID=drill \
+    -e RCLONE_CONFIG_S3_SECRET_ACCESS_KEY=drill-storage-secret rclone/rclone:1.69 "$@"
+}
+s3 delete s3:photos >/dev/null 2>&1 || fail "could not empty the main bucket"
+[[ -z $(s3 lsf -R s3:photos 2>/dev/null) ]] || fail "the main bucket still has objects"
+[[ -n $(s3 lsf -R s3:photos-backups/originals 2>/dev/null) ]] || fail "no originals in the backup bucket"
 "${DC[@]}" down >/dev/null 2>&1
 docker volume rm "${PROJECT}_pgdata" >/dev/null || fail "could not remove the database volume"
 step "Fresh install: database and migrations (restore.md step 1)"
@@ -175,7 +207,10 @@ step "Fresh install: database and migrations (restore.md step 1)"
 "${DC[@]}" run --rm migrate >/dev/null 2>&1 || fail "migrations failed"
 
 step "Restore (step 2)"
-"${DC[@]}" run --rm --no-deps worker node dist/cli.js restore "$backup" 2>&1 | tail -2
+"${DC[@]}" run --rm --no-deps worker node dist/cli.js restore "$backup" --originals >"$WORK/restore.txt" 2>&1 \
+  || { cat "$WORK/restore.txt"; fail "restore failed"; }
+tail -3 "$WORK/restore.txt"
+grep -q '^Every uploaded original is in place' "$WORK/restore.txt" || fail "originals check: $(cat "$WORK/restore.txt")"
 # A second restore without --force must refuse: the library is no longer empty.
 if "${DC[@]}" run --rm --no-deps worker node dist/cli.js restore "$backup" >/dev/null 2>&1; then
   fail "restore over a non-empty library ran without --force"
@@ -202,8 +237,11 @@ curl -sS -c "$WORK/viewer" -H "origin: $BASE" -H 'content-type: application/json
 curl -sS -b "$WORK/viewer" "$BASE/api/public/s/albums" | json "[a['title'] for a in d['albums']]" | grep -q "Drill album" \
   || fail "invite albums after restore"
 
-step "Thumbnails rebuild after a scan (step 5, D7.2)"
-[[ $(api "$BASE$L/library/stats" | json "d['thumbnails']['ready']") == 0 ]] || fail "expected no generated images yet"
+step "The uploaded photo is back, byte for byte, without re-uploading (D12.7)"
+[[ $(api "$BASE$L/media/items/$upload_item/original" | sha256sum | cut -d' ' -f1) == "$upload_sha" ]] \
+  || fail "the uploaded original differs after restore"
+
+step "Thumbnails rebuild (step 5, D7.2); a scan finds nothing new"
 api -X POST "$BASE$L/scans" >/dev/null
 wait_for $L/scans/current "d['scan'] and d['scan']['status']=='completed'" 120
 api "$BASE$L/scans/current" | json "d['scan']['result']['new']" | grep -qx 0 || fail "the scan created new items: nothing should be curated twice"

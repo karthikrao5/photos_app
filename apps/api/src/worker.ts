@@ -1,5 +1,5 @@
 import { refreshAlbumSearchText } from './library/search-index.ts';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import {
   failInterruptedRuns,
   hasAnySuccessfulBackup,
@@ -13,7 +13,7 @@ import { META_WORKER_HEARTBEAT, setMeta } from './db/meta.ts';
 import { scanRuns } from './db/schema.ts';
 import { startBoss } from './jobs/client.ts';
 import { inLibraryScope } from './jobs/library-jobs.ts';
-import { scopedDb } from './db/scope.ts';
+import { scopedDb, withLibrary } from './db/scope.ts';
 import { Queues } from './jobs/queues.ts';
 import { enqueueDerivatives } from './library/api.ts';
 import { generateDerivatives } from './library/derive.ts';
@@ -23,6 +23,7 @@ import { createMetadataReader } from './library/extract.ts';
 import { createOriginals } from './library/originals.ts';
 import { processUpload } from './library/uploads.ts';
 import { createBlobStore } from './storage/blob-store.ts';
+import { checkBackups, protectOriginals, recordProtection } from './backups/protection.ts';
 
 // Background worker: runs from the same image as the API with a different command, so it can
 // be scaled or deployed separately.
@@ -63,10 +64,20 @@ await boss.work<{ trigger?: BackupTrigger }>(Queues.backup, async ([job]) => {
   );
   if (run.status === 'succeeded') {
     console.log(`backup ${run.fileName} written (${run.sizeBytes} bytes); pruned ${pruned.length}`);
+    // Then uploaded originals (ADR-0012, D12.7).
+    const p = await protectOriginals(admin.db, config.ORIGINALS_PROTECTION, blob, backupBlob);
+    await recordProtection(admin.db, run.id, p);
+    (p.status === 'failed' ? console.error : console.log)(`originals: ${p.status}: ${p.detail}`);
   } else {
     console.error(`backup failed: ${run.error}`);
   }
 });
+// Hourly: an overdue backup, or versioning switched off, raises a server action (D11.2).
+await boss.work(Queues.protectionCheck, async () => {
+  const r = await checkBackups(admin.db, config.ORIGINALS_PROTECTION, blob);
+  if (r.overdue) console.error('backup overdue');
+});
+await boss.schedule(Queues.protectionCheck, '23 * * * *');
 await boss.schedule(
   Queues.backup,
   config.BACKUP_SCHEDULE,
@@ -76,6 +87,15 @@ await boss.schedule(
 // A fresh install gets its first backup right away instead of waiting for the schedule.
 if (!(await hasAnySuccessfulBackup(admin.db)))
   await boss.send(Queues.backup, { trigger: 'initial' });
+
+// Generated images missing for any library (after a restore, D7.2 and D12.7, or a lost
+// derived/ prefix) are queued on start: a library with only uploads has nothing to scan.
+for (const { id } of (
+  await admin.db.execute<{ id: string }>(sql`select id from libraries where status = 'approved'`)
+).rows) {
+  const n = await withLibrary(pool, id, null, () => enqueueDerivatives(lib, boss));
+  if (n > 0) console.log(`queued thumbnails for ${n} photos in library ${id}`);
+}
 
 // Scanning a library's folder (ADR-0002, D12.1), processing uploads (D12.4) and generating
 // thumbnails.

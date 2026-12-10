@@ -141,6 +141,13 @@
       "when": 1796881542172,
       "tag": "0019_device-passwords",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796883441376,
+      "tag": "0020_originals-protection",
+      "breakpoints": true
     }
   ]
 }

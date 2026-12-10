@@ -76,7 +76,9 @@ for f in scripts/smoke.d/*.setup.sh; do [[ -e "$f" ]] && source "$f"; done
 step "Building and starting the stack"
 "${DC[@]}" up -d --build --wait >"$WORK/up.log" 2>&1 || { cat "$WORK/up.log"; fail "compose up failed"; }
 
-# Server commands, as an operator runs them (ADR-0011, D11.2).
+# Server commands, as an operator runs them (ADR-0011, D11.2). Checks on their output use
+# `grep … >/dev/null`, not `grep -q`: -q stops reading at the first match, and with pipefail
+# the broken pipe fails the check.
 cli() { "${DC[@]}" exec -T api node dist/cli.js "$@"; }
 
 step "Signed-out visits go to sign-in"
@@ -94,10 +96,10 @@ step "Sign in through Auth0, ask for a library, approve it with a server command
   || { sed -E 's#https://[a-z0-9.-]+auth0\.com#https://<tenant>#g' "$WORK/signin.log" | tail -20; fail "Auth0 sign-in failed"; }
 id=$(api -H 'content-type: application/json' -d '{"name":"Smoke library"}' "$BASE/api/libraries" | json "d['id']")
 api "$BASE/api/me" | json "[p['id'] for p in d['pending']]" | grep -q "$id" || fail "library not pending"
-cli actions | grep -q "library $id" || fail "no server action for the library request"
-cli libraries:approve "$id" | grep -q '^Approved' || fail "approval failed"
+cli actions | grep "library $id" >/dev/null || fail "no server action for the library request"
+cli libraries:approve "$id" | grep '^Approved' >/dev/null || fail "approval failed"
 # The whole photos root becomes this library's folder (ADR-0012, D12.1).
-cli libraries:attach-folder "$id" / | grep -q '^Attached' || fail "attaching the folder failed"
+cli libraries:attach-folder "$id" / | grep '^Attached' >/dev/null || fail "attaching the folder failed"
 L="/api/libraries/$id"
 # The home page opens the library (/l/<id>).
 home=$(api -L -o /dev/null -w '%{http_code} %{url_effective}' "$BASE/")
@@ -119,8 +121,8 @@ done
 "${DC[@]}" exec -T api sh -c 'touch /tmp/x && rm /tmp/x' || fail "the api container has no in-memory /tmp"
 
 step "Initial backup runs on a fresh install (D7.1)"
-for _ in $(seq 1 90); do cli backup:status | grep -q '^Backups: ok' && break; sleep 1; done
-cli backup:status | grep -q '^Backups: ok' || fail "no initial backup: $(cli backup:status)"
+for _ in $(seq 1 90); do cli backup:status | grep '^Backups: ok' >/dev/null && break; sleep 1; done
+cli backup:status | grep '^Backups: ok' >/dev/null || fail "no initial backup: $(cli backup:status)"
 # The dump is in the backup bucket (ADR-0012, D12.7).
 dumps() { cli backup:list | grep -c '^photos-.*\.dump ' || true; }
 [[ $(dumps) -ge 1 ]] || fail "no dump in the backup bucket"
@@ -128,6 +130,9 @@ dumps() { cli backup:list | grep -c '^photos-.*\.dump ' || true; }
 step "Back up now (server command)"
 cli backup:run >"$WORK/backup-run.txt" 2>&1 || fail "backup:run: $(cat "$WORK/backup-run.txt")"
 [[ $(dumps) -ge 2 ]] || fail "backup:run stored no new dump"
+grep -q '^Uploaded originals: verified' "$WORK/backup-run.txt" || fail "originals: $(cat "$WORK/backup-run.txt")"
+cli backup:status | grep '^Uploaded originals: protection versioning, last protected' >/dev/null \
+  || fail "backup:status: $(cli backup:status)"
 
 for f in scripts/smoke.d/*.check.sh; do [[ -e "$f" ]] && source "$f"; done
 

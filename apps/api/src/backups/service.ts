@@ -10,6 +10,7 @@ import { type BlobStore, keys } from '../storage/blob-store.ts';
 import { backupFileName, parseBackupFile } from './files.ts';
 import { pgDump, pgRestore } from './pg.ts';
 import { selectForDeletion } from './retention.ts';
+import { raiseProblem, resolveProblem } from './protection.ts';
 
 type BackupConfig = Pick<Config, 'DATABASE_ADMIN_URL' | 'BACKUP_RETENTION_DAYS' | 'PG_BIN_DIR'>;
 export type BackupTrigger = 'scheduled' | 'manual' | 'initial';
@@ -68,6 +69,7 @@ export async function runBackup(
       .where(eq(backupRuns.id, run!.id))
       .returning();
     const pruned = await applyRetention(db, config, backups);
+    await resolveProblem(db, 'database');
     return { run: done!, pruned };
   } catch (err) {
     const [failed] = await db
@@ -75,6 +77,7 @@ export async function runBackup(
       .set({ status: 'failed', finishedAt: new Date(), error: describe(err) })
       .where(eq(backupRuns.id, run!.id))
       .returning();
+    await raiseProblem(db, 'database', `Database backup failed: ${failed!.error}`);
     return { run: failed!, pruned: [] as string[] };
   }
 }

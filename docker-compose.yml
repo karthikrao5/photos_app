@@ -50,6 +50,7 @@ x-api-env: &api-env
   # Storage quota of each approved library, e.g. 200GB; empty means unlimited (D10.4).
   DEFAULT_LIBRARY_QUOTA: ${DEFAULT_LIBRARY_QUOTA:-}
   BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 3 * * *}
+  ORIGINALS_PROTECTION: ${ORIGINALS_PROTECTION:-versioning}
   BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
   # Host path of the photos root, used in the Empty trash file list (D4.6).
   PHOTOS_DIR_HOST: ${PHOTOS_DIR_HOST:-${PHOTOS_DIR:-}}

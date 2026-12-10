@@ -5,6 +5,7 @@ export const Queues = {
   heartbeat: 'system.heartbeat',
   purgeSessions: 'auth.purge-expired-sessions',
   backup: 'backup.run',
+  protectionCheck: 'storage.protection-check',
   scan: 'scan.run',
   derive: 'derive.generate',
   searchReindex: 'search.reindex',
@@ -16,8 +17,10 @@ type QueueName = (typeof Queues)[keyof typeof Queues];
 const queueOptions: Record<QueueName, Omit<Queue, 'name'>> = {
   [Queues.heartbeat]: {},
   [Queues.purgeSessions]: {},
-  // At most one backup queued or running.
-  [Queues.backup]: { policy: 'exclusive', retryLimit: 0 },
+  // At most one backup queued or running. With ORIGINALS_PROTECTION=copy the first run copies
+  // every original, which can take hours.
+  [Queues.backup]: { policy: 'exclusive', retryLimit: 0, expireInSeconds: 12 * 3600 },
+  [Queues.protectionCheck]: { policy: 'exclusive', retryLimit: 0 },
   // One scan at a time. Scans can run for hours on a first import; the heartbeat lets pg-boss
   // notice a dead worker and retry, and the scan resumes from its recorded phase.
   [Queues.scan]: {
