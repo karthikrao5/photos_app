@@ -4,6 +4,7 @@ import { createApiClient } from '@photos/api-client';
 import type { MeResponse } from '@photos/shared';
 import Link from 'next/link';
 import { useState } from 'react';
+import { UserIcon } from './icons';
 
 const api = createApiClient('');
 
@@ -14,15 +15,36 @@ async function signOut(everywhere: boolean) {
 }
 
 /** The signed-in account: switch libraries, sign out (ADR-0011). */
-export function AccountMenu({ me, libraryId }: { me: MeResponse; libraryId?: string }) {
+export function AccountMenu({
+  me,
+  libraryId,
+  inSidebar = false,
+}: {
+  me: MeResponse;
+  libraryId?: string;
+  /** In the library sidebar: an icon with the name, the menu opening upward. */
+  inSidebar?: boolean;
+}) {
   const [busy, setBusy] = useState(false);
   const run = (everywhere: boolean) => {
     setBusy(true);
     void signOut(everywhere).catch(() => setBusy(false));
   };
   return (
-    <details className="account-menu" data-testid="account-menu">
-      <summary>{me.account.name ?? me.account.email}</summary>
+    <details
+      className={inSidebar ? 'account-menu in-sidebar' : 'account-menu'}
+      data-testid="account-menu"
+    >
+      <summary title={me.account.email}>
+        {inSidebar && (
+          <span className="nav-icon">
+            <UserIcon />
+          </span>
+        )}
+        <span className={inSidebar ? 'nav-label' : undefined}>
+          {me.account.name ?? me.account.email}
+        </span>
+      </summary>
       <div className="menu">
         <p className="muted small">{me.account.email}</p>
         {me.libraries.length > 1 && (

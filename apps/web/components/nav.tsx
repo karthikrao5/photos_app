@@ -4,11 +4,19 @@ import type { CountsResponse } from '@photos/shared';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { api } from '@/lib/browser-api';
 import { useCan } from '@/lib/role';
 import { useLibrary } from '@/lib/use-library';
-import { ShowRejectedToggle } from './prefs';
+import {
+  AlbumIcon,
+  FolderIcon,
+  InboxIcon,
+  MissingIcon,
+  PhotosIcon,
+  SettingsIcon,
+  TrashIcon,
+} from './icons';
 import { useLibraryVersion } from './toasts';
 
 export function useCounts() {
@@ -28,36 +36,43 @@ export function useCounts() {
   return q.data;
 }
 
-/** Top navigation; the Inbox always shows its count (D4.1). */
+/**
+ * The library's navigation, in the sidebar: an icon and a label per page, the label hidden when
+ * the sidebar is collapsed. The Inbox always shows its count (D4.1).
+ */
 export function NavLinks() {
   const counts = useCounts();
   const path = usePathname();
   const lib = useLibrary();
   // Curation pages are for editors and admins (ADR-0013, D13.1).
   const editor = useCan('editor');
-  const link = (to: string, label: string, n?: number) => {
+  const link = (to: string, label: string, icon: ReactNode, n?: number) => {
     const href = lib.href(to);
+    const active = path === href || (to !== '/' && path.startsWith(href + '/'));
+    const count = n !== undefined && n > 0 ? n.toLocaleString() : null;
     return (
       <Link
         href={href}
-        className={path === href || (to !== '/' && path.startsWith(href + '/')) ? 'active' : ''}
+        className={active ? 'active' : ''}
+        aria-current={active ? 'page' : undefined}
+        title={count ? `${label} (${count})` : label}
         data-testid={`nav-${label.toLowerCase()}`}
       >
-        {label}
-        {n !== undefined && n > 0 && <span className="nav-count">{n.toLocaleString()}</span>}
+        <span className="nav-icon">{icon}</span>
+        <span className="nav-label">{label}</span>
+        {count && <span className="nav-count">{count}</span>}
       </Link>
     );
   };
   return (
     <>
-      {link('/', 'Photos')}
-      {editor && link('/inbox', 'Inbox', counts?.inbox ?? 0)}
-      {link('/albums', 'Albums')}
-      {link('/folders', 'Folders')}
-      {editor && link('/trash', 'Trash', counts?.trash)}
-      {editor && !!counts?.missing && link('/missing', 'Missing', counts.missing)}
-      {link('/settings', 'Settings')}
-      <ShowRejectedToggle />
+      {link('/', 'Photos', <PhotosIcon />)}
+      {editor && link('/inbox', 'Inbox', <InboxIcon />, counts?.inbox ?? 0)}
+      {link('/albums', 'Albums', <AlbumIcon size={18} />)}
+      {link('/folders', 'Folders', <FolderIcon size={18} />)}
+      {editor && link('/trash', 'Trash', <TrashIcon />, counts?.trash)}
+      {editor && !!counts?.missing && link('/missing', 'Missing', <MissingIcon />, counts.missing)}
+      {link('/settings', 'Settings', <SettingsIcon />)}
     </>
   );
 }

@@ -31,7 +31,7 @@ export function ShowRejectedToggle() {
         onChange={(e) => setShowRejected(e.target.checked)}
         data-testid="show-rejected"
       />
-      Show rejected
+      <span className="nav-label">Show rejected</span>
     </label>
   );
 }

@@ -9,6 +9,8 @@ const config: NextConfig = {
   turbopack: { root: path.join(import.meta.dirname, '../..') },
   transpilePackages: ['@photos/api-client', '@photos/shared'],
   poweredByHeader: false,
+  // The dev tools badge would sit on the sidebar's account menu (bottom left).
+  devIndicators: { position: 'bottom-right' },
   // In production the reverse proxy routes /api to the backend. In `next dev` there is no
   // proxy, so forward browser calls to the API running on the host.
   async rewrites() {

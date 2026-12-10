@@ -1,16 +1,15 @@
 'use client';
 
+import { api } from '@/lib/browser-api';
 import { useCan } from '@/lib/role';
 
-import { createApiClient, errorMessage } from '@photos/api-client';
+import { errorMessage } from '@photos/api-client';
 import type { LibraryStats, ScanRun } from '@photos/shared';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLibraryVersion } from '@/components/toasts';
 import { formatAgo } from '@/lib/format';
 import { useLibrary } from '@/lib/use-library';
-
-const api = createApiClient('');
 
 type Scan = ScanRun;
 type Stats = LibraryStats;

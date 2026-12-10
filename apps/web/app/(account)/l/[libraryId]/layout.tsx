@@ -1,14 +1,17 @@
-import Link from 'next/link';
+import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { type ReactNode, Suspense } from 'react';
 import { AccountMenu } from '@/components/account-menu';
 import { NavLinks } from '@/components/nav';
+import { ShowRejectedToggle } from '@/components/prefs';
 import { Providers } from '@/components/providers';
 import { SearchBox } from '@/components/search-box';
+import { Sidebar } from '@/components/sidebar';
 import { SystemBanner } from '@/components/system-banner';
 import { serverApi } from '@/lib/api';
 import { requireAccount } from '@/lib/auth';
 import { libraryUrls } from '@/lib/library';
+import { NAV_COOKIE } from '@/lib/nav-state';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,23 +36,31 @@ export default async function LibraryLayout({
     cache: 'no-store',
   });
   if (!library) notFound();
+  const navCollapsed = (await cookies()).get(NAV_COOKIE)?.value === 'closed';
   return (
     <Providers key={libraryId} role={library.role}>
       <div className="app-shell">
-        <header className="topbar">
-          <Link href={lib.href('/')} className="brand" title={library.name}>
-            Photos
-          </Link>
-          <Suspense>
-            <SearchBox />
-          </Suspense>
-          <nav>
-            <NavLinks />
-            <AccountMenu me={me} libraryId={libraryId} />
-          </nav>
-        </header>
-        <SystemBanner libraryId={libraryId} />
-        <div className="app-content">{children}</div>
+        <Sidebar
+          initial={navCollapsed ? 'closed' : 'open'}
+          brandHref={lib.href('/')}
+          libraryName={library.name}
+          nav={<NavLinks />}
+          footer={
+            <>
+              <ShowRejectedToggle />
+              <AccountMenu me={me} libraryId={libraryId} inSidebar />
+            </>
+          }
+        />
+        <div className="app-main">
+          <header className="topbar">
+            <Suspense>
+              <SearchBox />
+            </Suspense>
+          </header>
+          <SystemBanner libraryId={libraryId} />
+          <div className="app-content">{children}</div>
+        </div>
       </div>
     </Providers>
   );
