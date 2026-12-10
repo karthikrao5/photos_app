@@ -1,15 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { backupFileName, parseBackupFile, type BackupFile } from '../src/backups/files.ts';
 import { backupHealth, OVERDUE_AFTER_MS, type RunSummary } from '../src/backups/health.ts';
 import { MIN_KEEP, selectForDeletion } from '../src/backups/retention.ts';
-import { hashPassword } from '../src/auth/password.ts';
-import {
-  buildTestApp,
-  FAST_SCRYPT,
-  memoryBackupApi,
-  memoryOwnerStore,
-  sessionCookie,
-} from './helpers.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = new Date('2026-12-08T12:00:00Z');
@@ -90,61 +82,5 @@ describe('backup health', () => {
   it('reports a backup in progress without changing the state', () => {
     const s = backupHealth([run('running', 0), run('succeeded', 3600_000)], now);
     expect(s).toMatchObject({ state: 'ok', running: true });
-  });
-});
-
-describe('backup routes', () => {
-  let app: Awaited<ReturnType<typeof buildTestApp>>['app'] | undefined;
-  afterEach(async () => app?.close());
-
-  it('are owner-only, and refuse a second backup while one is queued', async () => {
-    const owner = memoryOwnerStore(await hashPassword('correct horse battery', FAST_SCRYPT));
-    ({ app } = await buildTestApp({ owner, backups: memoryBackupApi() }));
-    expect((await app.inject('/api/backups')).statusCode).toBe(401);
-    expect((await app.inject({ method: 'POST', url: '/api/backups' })).statusCode).toBe(401);
-
-    const login = await app.inject({
-      method: 'POST',
-      url: '/api/auth/password/login',
-      payload: { password: 'correct horse battery' },
-    });
-    const cookie = sessionCookie(login);
-    expect((await app.inject({ url: '/api/backups', headers: { cookie } })).json()).toMatchObject({
-      state: 'ok',
-      retentionDays: 14,
-    });
-    expect(
-      (await app.inject({ method: 'POST', url: '/api/backups', headers: { cookie } })).statusCode,
-    ).toBe(202);
-    const again = await app.inject({ method: 'POST', url: '/api/backups', headers: { cookie } });
-    expect(again.statusCode).toBe(409);
-    expect(again.json().error).toBe('backup_in_progress');
-  });
-});
-
-describe('setup token (R5)', () => {
-  let app: Awaited<ReturnType<typeof buildTestApp>>['app'] | undefined;
-  afterEach(async () => app?.close());
-
-  const setup = (payload: object) =>
-    app!.inject({ method: 'POST', url: '/api/auth/password/setup', payload });
-
-  it('is advertised and required when configured', async () => {
-    ({ app } = await buildTestApp({ setupToken: 's3cret-token' }));
-    expect((await app.inject('/api/auth/config')).json().setupTokenRequired).toBe(true);
-    expect((await setup({ password: 'correct horse battery' })).statusCode).toBe(403);
-    expect((await setup({ password: 'correct horse battery', token: 'wrong' })).statusCode).toBe(
-      403,
-    );
-    expect(
-      (await setup({ password: 'correct horse battery', token: 's3cret-token' })).statusCode,
-    ).toBe(200);
-  });
-
-  it('is ignored when not configured', async () => {
-    ({ app } = await buildTestApp());
-    expect((await setup({ password: 'correct horse battery', token: 'anything' })).statusCode).toBe(
-      200,
-    );
   });
 });

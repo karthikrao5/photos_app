@@ -1,5 +1,7 @@
 'use client';
 
+import { useCan } from '@/lib/role';
+
 import { createApiClient, errorMessage } from '@photos/api-client';
 import type { LibraryStats, ScanRun } from '@photos/shared';
 import Link from 'next/link';
@@ -26,7 +28,7 @@ const PHASE: Record<string, string> = {
  * "Scan now" with live progress (ADR-0002, D2.3). The app stays usable while a scan runs;
  * scans can be paused and resumed without redoing finished work.
  */
-export function ScanPanel() {
+function ScanPanelInner() {
   const lib = useLibrary();
   const [scan, setScan] = useState<Scan | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -221,4 +223,9 @@ export function ScanPanel() {
       </div>
     </section>
   );
+}
+
+/** Only for admins and up (ADR-0013, D13.1): other roles don't see it. */
+export function ScanPanel() {
+  return useCan('admin') ? <ScanPanelInner /> : null;
 }

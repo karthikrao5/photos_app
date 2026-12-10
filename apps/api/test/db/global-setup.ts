@@ -4,15 +4,21 @@ import path from 'node:path';
 import pg from 'pg';
 import { createDb } from '../../src/db/client.ts';
 import { ensureAppRole } from '../../src/db/roles.ts';
-import { APP_ROLE, APP_ROLE_PASSWORD, TEST_LIBRARY_ID, OTHER_LIBRARY_ID } from './ids.ts';
+import {
+  APP_ROLE,
+  APP_ROLE_PASSWORD,
+  OTHER_LIBRARY_ID,
+  TEST_ACCOUNT_ID,
+  TEST_LIBRARY_ID,
+} from './ids.ts';
 
 /**
  * Creates (if needed) and migrates a dedicated test database next to the one in
  * DATABASE_URL (the dev Postgres from `pnpm db:up`), and exposes it as TEST_DATABASE_URL.
  *
  * Tests connect as the table owner, which row-level security doesn't apply to. Two libraries
- * exist, and the database's default library is TEST_LIBRARY_ID, so tests that write rows
- * without a library scope land there. test/db/isolation.test.ts connects as the app role
+ * exist with TEST_ACCOUNT_ID as their admin, and the database's default library and account
+ * are TEST_LIBRARY_ID and TEST_ACCOUNT_ID, so tests that write rows without a scope land there. test/db/isolation.test.ts connects as the app role
  * (APP_TEST_DATABASE_URL), which RLS does apply to.
  */
 export default async function setup({
@@ -48,15 +54,27 @@ export default async function setup({
   await migrate(db, { migrationsFolder: path.resolve(import.meta.dirname, '../../drizzle') });
   await ensureAppRole(db, { role: APP_ROLE, password: APP_ROLE_PASSWORD });
   await pool.query(
-    `insert into libraries (id, name, status, approved_at) values
-       ($1, 'Test library', 'approved', now()), ($2, 'Other library', 'approved', now())
+    `insert into accounts (id, email) values ($1, 'test-admin@example.com')
      on conflict (id) do nothing`,
-    [TEST_LIBRARY_ID, OTHER_LIBRARY_ID],
+    [TEST_ACCOUNT_ID],
+  );
+  await pool.query(
+    `insert into libraries (id, name, status, approved_at, created_by_account_id) values
+       ($1, 'Test library', 'approved', now(), $3), ($2, 'Other library', 'approved', now(), $3)
+     on conflict (id) do nothing`,
+    [TEST_LIBRARY_ID, OTHER_LIBRARY_ID, TEST_ACCOUNT_ID],
+  );
+  await pool.query(
+    `insert into memberships (library_id, account_id, role) values ($1, $3, 'admin'), ($2, $3, 'admin')
+     on conflict do nothing`,
+    [TEST_LIBRARY_ID, OTHER_LIBRARY_ID, TEST_ACCOUNT_ID],
   );
   await pool.query(`alter database "${testDb}" set app.library_id to '${TEST_LIBRARY_ID}'`);
-  // ...but the app role, like in production, starts with no library: only a library scope
+  await pool.query(`alter database "${testDb}" set app.account_id to '${TEST_ACCOUNT_ID}'`);
+  // ...but the app role, like in production, starts with no library or account: only a scope
   // (src/db/scope.ts) gives it one.
   await pool.query(`alter role "${APP_ROLE}" in database "${testDb}" set app.library_id to ''`);
+  await pool.query(`alter role "${APP_ROLE}" in database "${testDb}" set app.account_id to ''`);
   await pool.end();
   provide('testDatabaseUrl', url.toString());
   const appUrl = new URL(url);

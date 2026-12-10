@@ -9,6 +9,7 @@ import type { Db } from './client.ts';
  * - With `password`, the role is created (or its password reset). Without it the role must
  *   already exist, e.g. created by the operator of a managed database.
  * - Grants are re-applied every time, so tables added by later migrations are covered.
+ * - It may insert server actions but never read or change them (D11.2).
  * - The role owns the pg-boss schema, so pg-boss can create its own queue tables.
  */
 export async function ensureAppRole(
@@ -46,6 +47,8 @@ export async function ensureAppRole(
     sql`grant select, insert, update, delete on all tables in schema public to ${role}`,
   );
   await db.execute(sql`grant usage, select on all sequences in schema public to ${role}`);
+  // Server actions (ADR-0011, D11.2): the app raises them, only server commands read them.
+  await db.execute(sql`revoke select, update, delete on server_actions from ${role}`);
   await db.execute(sql`grant execute on all functions in schema public to ${role}`);
   await db.execute(sql`create schema if not exists pgboss authorization ${role}`);
   await db.execute(sql`alter schema pgboss owner to ${role}`);

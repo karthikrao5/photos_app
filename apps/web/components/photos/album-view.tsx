@@ -11,11 +11,13 @@ import { useToast } from '@/components/toasts';
 import { api } from '@/lib/browser-api';
 import { AlbumOrder } from './album-order';
 import { FlatGrid } from './flat-grid';
+import { useCan } from '@/lib/role';
 import { useLibrary } from '@/lib/use-library';
 
 /** One album (D5.1): title, description, members in custom order; reorder mode uses drag and drop. */
 export function AlbumView({ id }: { id: string }) {
   const lib = useLibrary();
+  const editor = useCan('editor');
   const qc = useQueryClient();
   const router = useRouter();
   const toast = useToast();
@@ -65,12 +67,12 @@ export function AlbumView({ id }: { id: string }) {
 
   const actions = ({ total }: { total: number }) => (
     <>
-      {total > 0 && !reorder && (
+      {editor && total > 0 && !reorder && (
         <Link href={lib.href(`/triage?set=album:${id}`)} className="button secondary">
           Triage
         </Link>
       )}
-      {total > 1 && (
+      {editor && total > 1 && (
         <button
           type="button"
           className="secondary"
@@ -81,7 +83,7 @@ export function AlbumView({ id }: { id: string }) {
           {reorder ? (saving > 0 ? 'Saving…' : 'Done') : 'Reorder'}
         </button>
       )}
-      {!reorder && (
+      {editor && !reorder && (
         <>
           <button type="button" className="secondary" onClick={() => setEditing((e) => !e)}>
             Edit

@@ -1,6 +1,12 @@
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
-import Fastify, { type FastifyError, type FastifyServerOptions } from 'fastify';
+import Fastify, {
+  type FastifyError,
+  type FastifyInstance,
+  type FastifyServerOptions,
+  type RouteOptions,
+} from 'fastify';
+import type { RouteAccess } from './auth/access.ts';
 import {
   jsonSchemaTransform,
   serializerCompiler,
@@ -9,9 +15,8 @@ import {
 } from 'fastify-type-provider-zod';
 import { type AuthOptions, registerAuth } from './auth/plugin.ts';
 import type { LibrariesService } from './library/libraries.ts';
-import { librariesRoutes } from './routes/libraries.ts';
+import { type LibraryHealth, libraryInfoRoutes, librariesRoutes } from './routes/libraries.ts';
 import { type InLibrary, scopeToInvite, scopeToLibrary } from './routes/scoping.ts';
-import { type BackupApi, backupRoutes } from './routes/backups.ts';
 import type { BrowseApi } from './library/browse.ts';
 import { albumRoutes, type OrganizeApi } from './routes/albums.ts';
 import { type MaintenanceApi, maintenanceRoutes } from './routes/maintenance.ts';
@@ -26,8 +31,8 @@ export interface AppDeps extends SystemRoutesOptions {
   /** Runs a request in its library's scope (src/db/scope.ts): one connection, set to it. */
   inLibrary: InLibrary;
   libraries: LibrariesService;
+  libraryHealth: () => Promise<LibraryHealth>;
   auth: AuthOptions;
-  backups: BackupApi;
   library: LibraryApi;
   browse: BrowseApi;
   curation: CurationApi;
@@ -40,16 +45,36 @@ export interface AppDeps extends SystemRoutesOptions {
   trustProxy?: FastifyServerOptions['trustProxy'];
 }
 
+const registered = new WeakMap<object, RouteOptions[]>();
+
+/**
+ * Every registered route and the access it ended up with (after defaults), for
+ * test/route-roles.test.ts. HEAD routes mirror their GET and are left out.
+ */
+export function routeTable(app: FastifyInstance): { route: string; access: RouteAccess }[] {
+  return (registered.get(app) ?? []).flatMap((r) =>
+    (Array.isArray(r.method) ? r.method : [r.method])
+      .filter((m) => m !== 'HEAD')
+      .map((m) => ({
+        route: `${m} ${r.url}`,
+        access: (r.config?.access ?? 'account') as RouteAccess,
+      })),
+  );
+}
+
 /**
  * Every route lives under /api so a single reverse proxy (Caddy in compose, an Ingress in k8s)
  * can route by path without rewriting. Share pages (/s/...) are served by the web app.
- * Routes require the owner's session unless marked `access: 'public'` (see auth/plugin.ts).
+ * Every route declares who may call it (src/auth/access.ts, src/auth/route-roles.ts).
  */
 export async function buildApp(deps: AppDeps) {
   const app = Fastify({
     logger: deps.logger ?? false,
     trustProxy: deps.trustProxy ?? false,
   }).withTypeProvider<ZodTypeProvider>();
+  const routes: RouteOptions[] = [];
+  registered.set(app, routes);
+  app.addHook('onRoute', (route) => void routes.push(route));
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
@@ -76,13 +101,26 @@ export async function buildApp(deps: AppDeps) {
   await app.register(swaggerUi, { routePrefix: '/api/docs' });
 
   await app.register(systemRoutes, { prefix: '/api', ...deps });
-  await app.register(backupRoutes, { prefix: '/api', backups: deps.backups });
-  await app.register(librariesRoutes, { prefix: '/api', libraries: deps.libraries });
+  await app.register(librariesRoutes, {
+    prefix: '/api',
+    libraries: deps.libraries,
+    accounts: deps.auth.accounts,
+  });
 
   // Everything about one library's contents (plan M1, src/routes/scoping.ts).
   await app.register(
     async (lib) => {
-      lib.addHook('onRoute', (route) => scopeToLibrary(route, deps));
+      lib.addHook('onRoute', (route) =>
+        scopeToLibrary(route, {
+          inLibrary: deps.inLibrary,
+          libraries: deps.libraries,
+          sessions: deps.auth.sessions,
+        }),
+      );
+      await lib.register(libraryInfoRoutes, {
+        libraries: deps.libraries,
+        health: deps.libraryHealth,
+      });
       await lib.register(libraryRoutes, { library: deps.library });
       await lib.register(browseRoutes, { browse: deps.browse, photosDirHost: deps.photosDirHost });
       await lib.register(mediaRoutes, { browse: deps.browse });

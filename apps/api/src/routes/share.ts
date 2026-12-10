@@ -46,6 +46,7 @@ export const inviteRoutes: FastifyPluginAsyncZod<{ share: ShareDeps }> = async (
   app.get(
     '/invites',
     {
+      config: { access: 'library:editor' },
       schema: {
         tags: ['sharing'],
         summary: 'Share invites, and whether sharing is on',
@@ -58,6 +59,7 @@ export const inviteRoutes: FastifyPluginAsyncZod<{ share: ShareDeps }> = async (
   app.post(
     '/invites',
     {
+      config: { access: 'library:editor' },
       schema: {
         tags: ['sharing'],
         summary: 'Create an invite; the code is returned once',
@@ -78,6 +80,7 @@ export const inviteRoutes: FastifyPluginAsyncZod<{ share: ShareDeps }> = async (
   app.patch(
     '/invites/:id',
     {
+      config: { access: 'library:editor' },
       schema: {
         tags: ['sharing'],
         summary: 'Change an invite’s label, albums or expiry',
@@ -98,6 +101,7 @@ export const inviteRoutes: FastifyPluginAsyncZod<{ share: ShareDeps }> = async (
   app.delete(
     '/invites/:id',
     {
+      config: { access: 'library:editor' },
       schema: {
         tags: ['sharing'],
         summary: 'Delete an invite: its viewers lose access on their next request',
@@ -146,10 +150,10 @@ export const viewerRoutes: FastifyPluginAsyncZod<{ share: ShareDeps }> = async (
           message: 'That code doesn’t work. Check it, or ask for a new one.',
         });
       }
-      const { token } = await sessions.create('viewer', req.headers['user-agent'], {
-        inviteId: invite.id,
-        libraryId: invite.libraryId,
-      });
+      const { token } = await sessions.create(
+        { inviteId: invite.id, libraryId: invite.libraryId },
+        req.headers['user-agent'],
+      );
       setSessionCookie(req, reply, token, VIEWER_SESSION_COOKIE);
       return { ok: true as const };
     },
@@ -169,7 +173,7 @@ export const viewerRoutes: FastifyPluginAsyncZod<{ share: ShareDeps }> = async (
   app.get(
     '/albums',
     {
-      config: { access: 'viewer' },
+      config: { access: 'viewer-code' },
       schema: {
         tags: ['viewer'],
         summary: 'Albums this invite can see',
@@ -182,7 +186,7 @@ export const viewerRoutes: FastifyPluginAsyncZod<{ share: ShareDeps }> = async (
   app.get(
     '/albums/:id',
     {
-      config: { access: 'viewer' },
+      config: { access: 'viewer-code' },
       schema: {
         tags: ['viewer'],
         summary: 'A granted album’s photos in the owner’s order',
@@ -199,7 +203,7 @@ export const viewerRoutes: FastifyPluginAsyncZod<{ share: ShareDeps }> = async (
   app.get(
     '/media/:hash/:kind',
     {
-      config: { access: 'viewer' },
+      config: { access: 'viewer-code' },
       schema: {
         hide: true,
         params: z.object({

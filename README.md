@@ -1,6 +1,6 @@
 # Photos
 
-A self-hosted app for curating a personal photo archive. Originals are indexed in place and never modified. Curated metadata lives in PostgreSQL. Product decisions are in [`docs/adr/`](docs/adr/README.md).
+A photo archive service for one household or many, self-hosted or run in the cloud. Originals are indexed in place and never modified. Curated metadata lives in PostgreSQL. Product decisions are in [`docs/adr/`](docs/adr/README.md).
 
 ## Layout
 
@@ -16,11 +16,11 @@ docs/                 ADRs, operations (restore, performance), search language, 
 ## Run with Docker Compose
 
 ```sh
-cp .env.example .env     # set PHOTOS_DIR, BACKUPS_DIR, POSTGRES_PASSWORD and APP_DB_PASSWORD
+cp .env.example .env     # set PHOTOS_DIR, BACKUPS_DIR, the passwords, and the OIDC_* sign-in settings
 docker compose up -d --build
 ```
 
-Open http://localhost:8080. On first run it asks you to create the owner password. After you sign in, the API docs are at http://localhost:8080/api/docs.
+Open http://localhost:8080 and create an account (see [Sign-in](#sign-in) for the identity provider settings). Ask for a library, then approve it with `docker compose exec api node dist/cli.js libraries:approve <id>`: `actions` lists waiting requests. After you sign in, the API docs are at http://localhost:8080/api/docs.
 
 | Service   | Image         | Role                                                  |
 | --------- | ------------- | ----------------------------------------------------- |
@@ -31,40 +31,55 @@ Open http://localhost:8080. On first run it asks you to create the owner passwor
 | `migrate` | `photos-api`  | One-shot schema migration; api and worker wait for it |
 | `db`      | `postgres:18` | Bundled database (profile `db`)                       |
 
-- **Originals** are bind-mounted read-only at `/photos` (ADR-0002, D2.1). The status page warns if the mount is writable or unreachable. Files must be readable by uid 1000.
-- **Scanning** (ADR-0002): "Scan now" on the Status page indexes the photos folder. Scans are resumable (pause, resume, survive restarts), skip unchanged files, and handle moves, edits, duplicates and missing files without losing curation. JPEG, HEIC and PNG are indexed; other files are counted and ignored. If the folder looks unmounted (empty or unreadable), the scan refuses to run instead of marking everything missing.
+- **Originals** are bind-mounted read-only at `/photos` (ADR-0002, D2.1). `cli status` warns if the mount is writable, and every page shows a banner if it's unreachable. Files must be readable by uid 1000.
+- **Scanning** (ADR-0002): admins start a scan from Settings → Photos folder (or the empty library's home page). Scans are resumable (pause, resume, survive restarts), skip unchanged files, and handle moves, edits, duplicates and missing files without losing curation. JPEG, HEIC and PNG are indexed; other files are counted and ignored. If the folder looks unmounted (empty or unreadable), the scan refuses to run instead of marking everything missing.
 - **Browsing** (ADR-0005, D5.3): the home page is a timeline of the whole library by capture day, newest first, with undated photos last, a month/year scrubber, and a thumbnail size slider. The viewer steps with ← →, closes with Esc, shows info with `i`, swipes on phones, and loads the original only when asked. HEIC originals are shown as a converted JPEG.
 - **Curation** (ADR-0003, D4.4): press `i` in the viewer for the detail panel. Title, caption, tags, people, favorite, reject, date (exact or approximate: day, month, season, year, decade), time zone and location are editable in place. Overridden values show what the file says and can be reverted. Every change is recorded; recent changes can be undone from the toast or the item's history. Settings → Library sets the default time zone and which hemisphere's seasons to use.
 - **Inbox, triage, bulk edits, Trash** (ADR-0004): new photos land in the Inbox (count in the navigation) until curated or marked reviewed. _Start triage_ steps through them full screen: Space marks reviewed and moves on; F, X, T, P, C, U and `?` for the rest. Every grid supports selection (click the checkbox, Shift-click ranges, Ctrl/Cmd-click, Ctrl/Cmd-A, arrows) and a bulk action bar; large edits show progress while they run. All shortcuts: [docs/keyboard-shortcuts.md](docs/keyboard-shortcuts.md). Rejected photos are hidden everywhere unless _Show rejected_ is on. _Empty trash_ downloads the list of files to delete from your drive (set `PHOTOS_DIR_HOST` if your host path differs); the app never deletes originals.
 - **Albums and folders** (ADR-0005): albums are yours to make and order (select photos anywhere → _Add to album_; _Reorder_ to drag them; _Set as cover_). Adding, removing and moving photos can be undone. _Folders_ is a read-only mirror of your photos folder as of the last scan; a photo stored in two places shows in both folders but once in the timeline.
 - **Search** (ADR-0005, D5.4): one box in the top bar. Plain words match titles, captions, tags, people, albums and folders; filters like `tag:beach`, `album:"Japan 2024"`, `date:2024-06`, `fav`, `-person:Anna` become chips. Results are a normal grid for bulk edits, triage and albums. The full language is in [docs/search.md](docs/search.md).
-- **Missing items and duplicates** (D2.4, D2.5, D7.3): _Missing_ (in the navigation when anything is missing) lists photos no longer found on the drive, with their curated data; they relink if the files come back. _Forget_ permanently deletes them and is the only way curated data is removed. _Duplicates_ (linked from Status) lists content stored at several paths, with Copy paths and Download list; the app never deletes files.
-- **Problems are flagged on every page:** a banner appears while backups are failing or overdue, the worker isn't running, or the photos folder can't be read. An empty library shows _Scan now_ on the home page.
+- **Missing items and duplicates** (D2.4, D2.5, D7.3): _Missing_ (in the navigation when anything is missing) lists photos no longer found on the drive, with their curated data; they relink if the files come back. _Forget_ permanently deletes them and is the only way curated data is removed. _Duplicates_ (at `/l/<library>/duplicates`) lists content stored at several paths, with Copy paths and Download list; the app never deletes files.
+- **Problems are flagged on every page:** a banner appears while the worker isn't running or the photos folder can't be read. An empty library shows _Scan now_ on the home page.
 - **Scale** (ADR-0001, D1.2): built and measured for 100,000 photos. Results and how to rerun them: [docs/operations/performance.md](docs/operations/performance.md).
 - **Generated data** (thumbnails, previews) goes in the `appdata` volume at `/data`, which is safe to delete (ADR-0007, D7.2).
-- **Backups** (ADR-0007): the worker writes a `pg_dump` to `BACKUPS_DIR` daily, and once right after a fresh install. It keeps 14 days, plus always the newest 3. Settings → Backups shows the history and has "Back up now", and every page shows a banner if backups are failing or overdue. Restore steps: [docs/operations/restore.md](docs/operations/restore.md).
+- **Backups** (ADR-0007): the worker writes a `pg_dump` to `BACKUPS_DIR` daily, and once right after a fresh install. It keeps 14 days, plus always the newest 3. Backups are server commands only (ADR-0012, D12.7): `backup:status` shows the history, `backup:run` backs up now, and `status` reports failures. Restore steps: [docs/operations/restore.md](docs/operations/restore.md).
 - **External Postgres:** remove `db` from `COMPOSE_PROFILES` and set `DATABASE_ADMIN_URL` (the table owner: migrations, server commands, backups) and `DATABASE_URL` (the app's own role, which row-level security applies to). The migrate step creates that role when `APP_DB_PASSWORD` is set; if you create it yourself, it must be `NOSUPERUSER NOBYPASSRLS`. Set `max_wal_size` to about 4 GB: bulk edits write a lot of WAL at once.
 - **Deploying the backend separately:** the `photos-api` image needs `DATABASE_URL` and `DATABASE_ADMIN_URL` (the API itself only uses `DATABASE_URL`), a read-only `/photos` mount and a writable `/data`. The worker also needs a writable `/backups`. Run `dist/migrate.js` once per release (a k8s Job or init container), then any number of `api` and `worker` replicas. Route `/api/*` to the API (port 3001) and everything else to `web` (port 3000), with `API_INTERNAL_URL` pointing at the API.
-- **Probes:** `GET /api/health` (liveness) and `GET /api/ready` (database reachable) are public. `GET /api/status` and every other route require the owner's session.
+- **Probes:** `GET /api/health` (liveness) and `GET /api/ready` (database reachable) are public. Every other route needs a signed-in account, and library routes a role in that library.
 
-## Owner sign-in
+## Sign-in
 
-Decisions are in [ADR-0009](docs/adr/0009-owner-sign-in-and-share-invites.md).
+Decisions are in [ADR-0010](docs/adr/0010-multi-user-service-and-library-tenancy.md), [ADR-0011](docs/adr/0011-sign-in-and-device-passwords.md) and [ADR-0013](docs/adr/0013-library-members-and-invites.md); roles are summed up in [docs/authentication-and-authorization.md](docs/authentication-and-authorization.md).
 
-- **First run:** the first visit shows a setup screen for creating the owner password. Run first-time setup on a trusted network before exposing the app.
-- **Forgotten password:** run `docker compose exec api node dist/cli.js reset-owner-password`. It clears the password and signs out every device, and the next visit shows setup again.
-- **Sessions** are stored in Postgres. A device stays signed in until it signs out, or after 30 days without use. Settings has "Change password" (signs out other devices) and "Sign out all devices".
-- **Behind a proxy:** `TRUST_PROXY` (default: private networks) decides whose `X-Forwarded-*` headers are trusted. Those headers supply the client IP for login rate limits and HTTPS detection for `Secure` cookies.
-- **External identity provider:** sign-in goes through a swappable login method (`apps/api/src/auth/methods/`), chosen by `AUTH_METHOD`. Only `password` exists today. An OIDC method plugs into the same interface without route changes.
+- **Identity provider:** people sign in and sign up through an OpenID Connect provider (Auth0, or any other such as Authentik or Keycloak). The app never handles passwords. With Auth0:
+  1. Create a **Regular Web Application**. Set **Allowed Callback URLs** to `${PUBLIC_URL}/api/auth/callback` and **Allowed Logout URLs** to `${PUBLIC_URL}/`.
+  2. Enable the **Username-Password-Authentication** connection (or any other) for it, with sign-ups allowed if people should create accounts themselves.
+  3. Put its domain (`https://<tenant>.<region>.auth0.com/`), client ID and secret in `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, and the app's address in `PUBLIC_URL`.
+- **Verified emails only:** an account is created on the first sign-in with a verified email. It's tied to the provider's identity, not the email, so changing your email keeps your account.
+- **Libraries:** a new account asks for a library, which waits for approval by a server command. Whoever asked becomes its admin. Each library gets `DEFAULT_LIBRARY_QUOTA` (empty: unlimited).
+- **Server commands** (`docker compose exec api node dist/cli.js <command>`), for whoever runs the server; none of them shows a library's contents:
+
+  | Command                                                      | Does                                                              |
+  | ------------------------------------------------------------ | ----------------------------------------------------------------- |
+  | `actions [--all]`                                            | Lists requests waiting for you (new libraries)                    |
+  | `libraries:approve <id>` / `libraries:decline <id>`          | Opens a requested library, or deletes the request                 |
+  | `libraries:quota <id> <size\|unlimited>`                     | Changes a library's quota (`200GB`, `1TiB`)                       |
+  | `accounts:disable <email\|id>` / `accounts:enable`           | Blocks an account and ends its sessions, or lets it in again      |
+  | `accounts:relink <email\|id> --issuer <url> --subject <sub>` | Moves an account to a new identity (a new provider, a lost login) |
+  | `backup:run`, `backup:status`, `restore <file>`              | Backups (ADR-0012, D12.7)                                         |
+  | `status`                                                     | Database, worker, photos folder and backups                       |
+
+- **Sessions** are stored in Postgres. A device stays signed in until it signs out, or after 30 days without use. The account menu has "Sign out all devices".
+- **Behind a proxy:** `TRUST_PROXY` (default: private networks) decides whose `X-Forwarded-*` headers are trusted. Those headers supply the client IP for rate limits and HTTPS detection for `Secure` cookies.
 
 ## Sharing
 
 Decisions are in [ADR-0009](docs/adr/0009-owner-sign-in-and-share-invites.md) (D9.3–D9.5, still Proposed) and [ADR-0006](docs/adr/0006-access-and-sharing.md).
 
 - **Off by default.** Set `SHARING_ENABLED=true` in `.env`. While it's off, `/s` pages and every `/api/public` route return 404, and Settings → Sharing says so.
-- **Invites:** Settings → Sharing creates one invite per person, with a label, the albums it opens and an optional expiry. The code (`XXXX-XXXX-XXXX`) and link (`/s/i/<code>`) are shown once; only a hash is stored. Deleting an invite, or its expiry passing, ends that person's access on their next request.
+- **Invites:** editors and admins use Settings → Sharing, which creates one invite per person, with a label, the albums it opens and an optional expiry. The code (`XXXX-XXXX-XXXX`) and link (`/s/i/<code>`) are shown once; only a hash is stored. Deleting an invite, or its expiry passing, ends that person's access on their next request.
 - **Viewers** open the link, or type the code at `/s` (case and dashes don't matter; 10 tries a minute per IP). They see the invite's albums: previews, titles, captions, dates and people's names. Never tags, locations, file names, camera details, originals, or rejected or trashed photos. Previews are generated images with metadata stripped.
-- **Separate from the owner:** viewers get their own `photos_viewer` cookie. Owner routes never accept it, and the share pages never use the owner's session.
+- **Separate from accounts:** viewers get their own `photos_viewer` cookie. Account routes never accept it, and the share pages never use an account's session.
 - **Exposing it** (still an open question, D6.5). Either:
   1. **Keep everything private** (LAN/VPN), and give viewers VPN access. Nothing changes in the proxy.
   2. **Expose only the share pages:** add an internet-facing site that routes just `/s/*`, `/api/public/*` and the web app's `/_next/*` bundles, and 404s everything else. See [docker/Caddyfile.public-share.example](docker/Caddyfile.public-share.example). The owner interface stays on the private site.
@@ -80,7 +95,7 @@ pnpm db:migrate
 pnpm dev            # api :3001, worker, web :3000 (web proxies /api to the api)
 ```
 
-Dev settings live in `apps/api/.env.development`. Override them in `apps/api/.env.local`. The host doesn't need the Postgres client tools: in dev and in `pnpm test:db`, `pg_dump` and `pg_restore` run inside the dev database container (`apps/api/test/db/pg-bin/`).
+Dev settings live in `apps/api/.env.development`. Override them in `apps/api/.env.local`. Sign-in uses a real Auth0 tenant, in development and in tests (plan M3): put its settings in `.env.auth0` at the repo root (never committed; see "Before the run" in [docs/plan/multi-user-plan.md](docs/plan/multi-user-plan.md)). Use a development tenant: tests create and delete users named `photos-test+…@example.com`, and `pnpm auth0:cleanup` deletes any a crashed run left behind. The host doesn't need the Postgres client tools: in dev and in `pnpm test:db`, `pg_dump` and `pg_restore` run inside the dev database container (`apps/api/test/db/pg-bin/`).
 
 | Command                                    | What it does                                                       |
 | ------------------------------------------ | ------------------------------------------------------------------ |
@@ -92,6 +107,7 @@ Dev settings live in `apps/api/.env.development`. Override them in `apps/api/.en
 | `scripts/check.sh [--smoke]`               | Everything a chunk must pass; `--smoke` adds the Docker smoke test |
 | `SMOKE_PERF=1 scripts/smoke.sh`            | Smoke test plus the 100k seed, benchmarks and browser checks       |
 | `scripts/restore-drill.sh`                 | Back up, destroy the stack, restore on a fresh one, compare        |
+| `pnpm auth0:cleanup`                       | Delete Auth0 test users left by crashed test runs                  |
 | `pnpm seed:perf [--reset]`                 | Add (or remove) 100,000 seeded items in the dev database           |
 | `pnpm bench`                               | Server benchmarks against the dev database (after `seed:perf`)     |
 | `pnpm --filter @photos/web docs:shortcuts` | Regenerate `docs/keyboard-shortcuts.md` from the registry          |

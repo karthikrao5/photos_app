@@ -2,7 +2,6 @@ import { sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { inject } from 'vitest';
-import { hashPassword } from '../../src/auth/password.ts';
 import { createSessionStore } from '../../src/auth/sessions.ts';
 import { createDb } from '../../src/db/client.ts';
 import { createAlbumsService } from '../../src/library/albums.ts';
@@ -15,7 +14,8 @@ import {
   formatCode,
   normalizeCode,
 } from '../../src/sharing/invites.ts';
-import { buildTestApp, FAST_SCRYPT, memoryOwnerStore, sessionCookie } from '../helpers.ts';
+import { buildTestApp } from '../helpers.ts';
+import { TEST_ACCOUNT_ID } from './ids.ts';
 import { libraryFixture } from './library-fixture.ts';
 
 const { db, pool } = createDb(inject('testDatabaseUrl'));
@@ -68,9 +68,7 @@ async function setup(enabled = true) {
   const sessions = createSessionStore(db);
   const browse = createBrowseApi(db, lib.source(), () => lib.dataDir);
   const invites = createInviteService(db);
-  const owner = memoryOwnerStore(await hashPassword('correct horse battery', FAST_SCRYPT));
-  const { app } = await buildTestApp({
-    owner,
+  const { app, signInAs } = await buildTestApp({
     sessions: sessions as never,
     browse,
     curation,
@@ -87,12 +85,7 @@ async function setup(enabled = true) {
       },
     },
   });
-  const login = await app.inject({
-    method: 'POST',
-    url: '/api/auth/password/login',
-    payload: { password: 'correct horse battery' },
-  });
-  const ownerCookie = sessionCookie(login);
+  const { cookie: ownerCookie } = await signInAs('editor', { accountId: TEST_ACCOUNT_ID });
   const asOwner = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) =>
     app.inject({ method, url, payload, headers: { cookie: ownerCookie, ...H } });
   const redeem = async (code: string) => {
@@ -230,7 +223,7 @@ describe('invite codes (ADR-0009 D9.3–D9.5)', () => {
       '/api/counts',
       '/api/albums',
       '/api/invites',
-      '/api/auth/session',
+      '/api/me',
       `/api/items/${s.a}`,
       '/api/missing',
     ]) {

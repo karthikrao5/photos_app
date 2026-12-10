@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { collectStatus, type SystemChecks, WORKER_STALE_AFTER_MS } from '../src/system/checks.ts';
-import { buildTestApp, FAST_SCRYPT, memoryOwnerStore, sessionCookie } from './helpers.ts';
-import { hashPassword } from '../src/auth/password.ts';
+import { buildTestApp } from './helpers.ts';
 
 const config = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' };
 const now = new Date('2026-12-08T12:00:00Z');
@@ -101,21 +100,10 @@ describe('HTTP routes', () => {
   let app: Awaited<ReturnType<typeof buildTestApp>>['app'] | undefined;
   afterEach(async () => app?.close());
 
-  async function signedIn(checks: SystemChecks) {
-    const owner = memoryOwnerStore(await hashPassword('correct horse battery', FAST_SCRYPT));
-    ({ app } = await buildTestApp({ checks, owner }));
-    const login = await app.inject({
-      method: 'POST',
-      url: '/api/auth/password/login',
-      payload: { password: 'correct horse battery' },
-    });
-    return { app, cookie: sessionCookie(login) };
-  }
-
   it('GET /api/health is public and touches no dependencies', async () => {
     const fail = () => Promise.reject(new Error('should not be called'));
     ({ app } = await buildTestApp({
-      checks: { database: fail, workerHeartbeat: fail, pathAccess: fail, backup: fail },
+      checks: { database: fail },
     }));
     const res = await app.inject('/api/health');
     expect(res.statusCode).toBe(200);
@@ -130,22 +118,21 @@ describe('HTTP routes', () => {
     expect(res.statusCode).toBe(503);
   });
 
-  it('GET /api/status requires the owner', async () => {
-    ({ app } = await buildTestApp({ checks: fakeChecks() }));
+  it('library status reports this library’s folder and processing, to members only', async () => {
+    const built = await buildTestApp();
+    app = built.app;
     expect((await app.inject('/api/status')).statusCode).toBe(401);
-  });
-
-  it('GET /api/status returns the schema-validated status to the owner', async () => {
-    const { app, cookie } = await signedIn(fakeChecks());
+    const { cookie } = await built.signInAs('viewer');
     const res = await app.inject({ url: '/api/status', headers: { cookie } });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ version: 'test', database: { status: 'ok' } });
+    expect(res.json()).toMatchObject({ folderReadable: true, processing: 'ok' });
   });
 
   it('serves an OpenAPI document listing the system routes', async () => {
     ({ app } = await buildTestApp({ checks: fakeChecks() }));
     await app.ready();
     const paths = Object.keys(app.swagger().paths ?? {});
-    expect(paths).toEqual(expect.arrayContaining(['/api/health', '/api/ready', '/api/status']));
+    expect(paths).toEqual(expect.arrayContaining(['/api/health', '/api/ready', '/api/me']));
+    expect(paths).not.toContain('/api/status');
   });
 });

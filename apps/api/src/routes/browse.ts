@@ -27,6 +27,7 @@ export const browseRoutes: FastifyPluginAsyncZod<{
   app.get(
     '/timeline/index',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['browse'],
         summary: 'Item counts per local day, for laying out the timeline and its scrubber (D5.3)',
@@ -40,6 +41,7 @@ export const browseRoutes: FastifyPluginAsyncZod<{
   app.get(
     '/timeline/days',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['browse'],
         summary: 'Items from day `from` back to day `to` (inclusive), in timeline order',
@@ -60,6 +62,7 @@ export const browseRoutes: FastifyPluginAsyncZod<{
   app.get(
     '/timeline/undated',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['browse'],
         summary: 'Undated items (D3.3), newest indexed first',
@@ -76,6 +79,7 @@ export const browseRoutes: FastifyPluginAsyncZod<{
   app.get(
     '/items/:id',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['browse'],
         summary: 'One item with files, extracted and effective metadata, and file history',
@@ -92,6 +96,7 @@ export const browseRoutes: FastifyPluginAsyncZod<{
   app.get(
     '/lists/:view',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['browse'],
         summary: 'A flat list: the Inbox, the Trash, an album, a folder or search results',
@@ -127,6 +132,7 @@ export const browseRoutes: FastifyPluginAsyncZod<{
   app.get(
     '/counts',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['browse'],
         summary: 'Inbox, Trash and rejected counts for the navigation',
@@ -139,6 +145,7 @@ export const browseRoutes: FastifyPluginAsyncZod<{
   app.post(
     '/trash/empty',
     {
+      config: { access: 'library:editor' },
       schema: {
         tags: ['browse'],
         summary:

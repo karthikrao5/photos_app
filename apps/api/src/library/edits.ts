@@ -440,7 +440,7 @@ async function undoFloorSeq(db: Executor): Promise<number> {
 }
 
 function toSummary(
-  op: Omit<typeof editOperations.$inferSelect, 'libraryId'>,
+  op: Omit<typeof editOperations.$inferSelect, 'libraryId' | 'accountId'>,
   floorSeq: number,
   undone: boolean,
 ): OperationSummary {

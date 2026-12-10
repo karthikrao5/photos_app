@@ -1,5 +1,7 @@
 'use client';
 
+import { useCan } from '@/lib/role';
+
 import type { DateInput, EditRequest, Selection } from '@photos/shared';
 import { errorMessage } from '@photos/api-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,7 +19,7 @@ type Panel = null | 'tag' | 'person' | 'album' | 'date' | 'shift' | 'timeZone' |
  * Actions on a selection (D4.3). Each is one operation, reports how many items it affected,
  * and can be undone from the toast.
  */
-export function BulkBar({
+function BulkBarInner({
   count,
   selection,
   inTrash = false,
@@ -272,4 +274,9 @@ function ShiftAction({
       <span className="small muted">Keeps the spacing between photos.</span>
     </form>
   );
+}
+
+/** Only for editors and up (ADR-0013, D13.1): other roles don't see it. */
+export function BulkBar(props: React.ComponentProps<typeof BulkBarInner>) {
+  return useCan('editor') ? <BulkBarInner {...props} /> : null;
 }

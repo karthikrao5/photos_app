@@ -42,7 +42,8 @@ export const libraries = pgTable('libraries', {
   id: uuid().primaryKey().defaultRandom(),
   name: text().notNull(),
   status: libraryStatus().notNull().default('pending'),
-  createdByAccountId: uuid(),
+  /** Who asked for it; becomes its first admin when approved (ADR-0010, D10.3). */
+  createdByAccountId: uuid().references((): AnyPgColumn => accounts.id, { onDelete: 'set null' }),
   /** Null means unlimited (ADR-0010, D10.4). */
   quotaBytes: bigint({ mode: 'number' }),
   usedBytes: bigint({ mode: 'number' }).notNull().default(0),
@@ -76,26 +77,90 @@ const libraryKey = (table: string, t: { libraryId: AnyPgColumn; id: AnyPgColumn 
   unique(`${table}_library_id_id_key`).on(t.libraryId, t.id);
 
 /**
- * The single owner (ADR-0001, D1.1; ADR-0009). At most one row, enforced by the id check.
- * `passwordHash` is null until first-run setup, or when sign-in is delegated to an external IdP.
+ * People (ADR-0010, D10.2). An account is created by its first sign-in through the identity
+ * provider and is tied to that identity, never to its email (ADR-0011, D11.1). Row-level
+ * security shows the connection's own account and the members of its current library.
  */
-export const owner = pgTable(
-  'owner',
+export const accounts = pgTable(
+  'accounts',
   {
-    id: smallint().primaryKey().default(1),
-    passwordHash: text(),
-    passwordChangedAt: timestamp({ withTimezone: true }),
+    id: uuid().primaryKey().defaultRandom(),
+    /** The provider's verified email, refreshed at each sign-in. Not unique: identities are. */
+    email: text().notNull(),
+    name: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** Set by the `accounts:disable` server command (D11.2): refused on the next request. */
+    disabledAt: timestamp({ withTimezone: true }),
+    /** Where `/` opens. */
+    lastLibraryId: uuid().references((): AnyPgColumn => libraries.id, { onDelete: 'set null' }),
+  },
+  (t) => [index('accounts_email_lower_idx').on(sql`lower(${t.email})`)],
+);
+
+/** An identity at the provider: `(issuer, subject)` from the ID token (ADR-0011, D11.1). */
+export const identities = pgTable(
+  'identities',
+  {
+    issuer: text().notNull(),
+    subject: text().notNull(),
+    accountId: uuid()
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check('owner_singleton', sql`${t.id} = 1`)],
+  (t) => [primaryKey({ columns: [t.issuer, t.subject] }), index().on(t.accountId)],
+);
+
+/** Roles in a library (ADR-0013, D13.1). */
+export const memberRole = pgEnum('member_role', ['viewer', 'editor', 'admin']);
+
+export const memberships = pgTable(
+  'memberships',
+  {
+    libraryId: uuid()
+      .notNull()
+      .references(() => libraries.id, { onDelete: 'cascade' }),
+    accountId: uuid()
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    role: memberRole().notNull(),
+    joinedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.libraryId, t.accountId] }), index().on(t.accountId)],
 );
 
 /**
- * App-owned sessions, whatever method established them (ADR-0009, D9.1–D9.2). The cookie holds
- * a random token; only its SHA-256 is stored, so a database leak doesn't hand out sessions.
- * `kind` leaves room for viewer sessions tied to an invite code (D9.3–D9.5).
+ * Work waiting on whoever runs the server (ADR-0011, D11.2), listed and resolved by server
+ * commands. The app role may only insert: it can raise actions, never read them.
  */
-export const sessionKind = pgEnum('session_kind', ['owner', 'viewer']);
+export const serverActionKind = pgEnum('server_action_kind', [
+  'library_approval',
+  'backup_problem',
+]);
+export const serverActionStatus = pgEnum('server_action_status', ['open', 'done', 'declined']);
+
+export const serverActions = pgTable(
+  'server_actions',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    kind: serverActionKind().notNull(),
+    libraryId: uuid().references((): AnyPgColumn => libraries.id, { onDelete: 'set null' }),
+    summary: text().notNull(),
+    status: serverActionStatus().notNull().default('open'),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp({ withTimezone: true }),
+    /** The server command that resolved it. */
+    resolvedBy: text(),
+  },
+  (t) => [index().on(t.status, t.createdAt), index().on(t.libraryId)],
+);
+
+/**
+ * App sessions (ADR-0011, D11.3): an account signed in through the provider, or a share-code
+ * viewer (D9.3–D9.5). The cookie holds a random token; only its SHA-256 is stored, so a
+ * database leak doesn't hand out sessions.
+ */
+export const sessionKind = pgEnum('session_kind', ['account', 'viewer']);
 
 export const sessions = pgTable(
   'sessions',
@@ -106,12 +171,29 @@ export const sessions = pgTable(
     lastSeenAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     userAgent: text(),
+    /** Account sessions: whose. Disabling the account deletes them (D11.2). */
+    accountId: uuid().references((): AnyPgColumn => accounts.id, { onDelete: 'cascade' }),
     /** Viewer sessions belong to an invite; deleting the invite ends them at once (D9.3). */
     inviteId: uuid().references((): AnyPgColumn => invites.id, { onDelete: 'cascade' }),
     /** The invite's library, so a viewer request can be scoped before the invite is read. */
     libraryId: uuid().references((): AnyPgColumn => libraries.id, { onDelete: 'cascade' }),
+    /**
+     * Account sessions: the provider's ID token from sign-in, sent back as `id_token_hint` on
+     * sign-out so the provider ends its own session without asking.
+     */
+    idToken: text(),
   },
-  (t) => [index().on(t.kind), index().on(t.expiresAt), index().on(t.inviteId)],
+  (t) => [
+    index().on(t.kind),
+    index().on(t.expiresAt),
+    index().on(t.inviteId),
+    index().on(t.accountId),
+    check(
+      'sessions_kind_owner',
+      sql`(${t.kind} = 'account' and ${t.accountId} is not null and ${t.inviteId} is null)
+        or (${t.kind} = 'viewer' and ${t.inviteId} is not null and ${t.libraryId} is not null)`,
+    ),
+  ],
 );
 
 /**
@@ -569,6 +651,11 @@ export const editOperations = pgTable(
     kind: text().notNull(),
     summary: text().notNull(),
     itemCount: integer().notNull(),
+    /** Who made the change (ADR-0013, D13.1): the scope's account, like `library_id`. */
+    accountId: uuid()
+      .notNull()
+      .default(sql`(current_setting('app.account_id'))::uuid`)
+      .references((): AnyPgColumn => accounts.id),
     undoOf: uuid().references((): AnyPgColumn => editOperations.id, { onDelete: 'set null' }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

@@ -1,6 +1,5 @@
 import { Queues } from './jobs/queues.ts';
 import { buildApp } from './app.ts';
-import { createBackupApi } from './backups/api.ts';
 import { startBoss } from './jobs/client.ts';
 import { createLibraryApi } from './library/api.ts';
 import { createAlbumsService, createFoldersService } from './library/albums.ts';
@@ -9,27 +8,31 @@ import { createBrowseApi } from './library/browse.ts';
 import { createCurationApi } from './library/curation.ts';
 import { getSettings } from './library/settings.ts';
 import { createSource } from './library/source.ts';
-import { createLoginMethod } from './auth/index.ts';
-import { createOwnerStore } from './auth/owner.ts';
+import { createHmac } from 'node:crypto';
+import { createAccountStore } from './auth/accounts.ts';
+import { createOidc, parseParams } from './auth/oidc.ts';
 import { createSessionStore } from './auth/sessions.ts';
 import { createInviteService, findInviteByCode } from './sharing/invites.ts';
 import { createLibrariesService } from './library/libraries.ts';
 import { libraryDataDir, libraryJob } from './jobs/library-jobs.ts';
-import { scopedDb, withLibrary } from './db/scope.ts';
-import { loadConfig } from './config.ts';
+import { scopedDb, withAccount, withLibrary } from './db/scope.ts';
+import { loadConfig, signInSettings } from './config.ts';
 import { createDb } from './db/client.ts';
-import { createSystemChecks } from './system/checks.ts';
+import { createSystemChecks, WORKER_STALE_AFTER_MS } from './system/checks.ts';
 
 const config = loadConfig();
+const signIn = signInSettings(config);
 const { db, pool } = createDb(config.DATABASE_URL);
 const boss = await startBoss(config.DATABASE_URL, 'api');
 
-// Installation-level data (sessions, the owner, backups, libraries) uses the pool directly.
-// Library data goes through `lib`, which always means the current library's scoped
-// connection (src/db/scope.ts); using it outside a library scope throws.
+// Installation-level data (sessions, identities) uses the pool directly. Everything else goes
+// through `lib`, which always means the current request's scoped connection (src/db/scope.ts):
+// an account's, or a library's. Using it outside a scope throws.
 const lib = scopedDb();
 const sessions = createSessionStore(db);
-const libraries = createLibrariesService(db);
+const accounts = createAccountStore(pool, db);
+const libraries = createLibrariesService(lib);
+const checks = createSystemChecks(db);
 const dataDirFor = () => libraryDataDir(config.DATA_DIR);
 const browse = createBrowseApi(
   lib,
@@ -40,18 +43,42 @@ const browse = createBrowseApi(
 const invites = createInviteService(lib);
 
 const app = await buildApp({
-  inLibrary: (libraryId, fn) => withLibrary(pool, libraryId, null, fn),
+  inLibrary: (libraryId, accountId, fn) => withLibrary(pool, libraryId, accountId, fn),
   libraries,
+  async libraryHealth() {
+    const [folder, beat] = await Promise.all([
+      checks.pathAccess(config.PHOTOS_SOURCE_DIR),
+      checks.workerHeartbeat(),
+    ]);
+    const running = beat !== null && Date.now() - beat.getTime() <= WORKER_STALE_AFTER_MS;
+    return {
+      folderReadable: folder.readable,
+      processing: running ? 'ok' : 'stopped',
+      workerLastSeenAt: beat?.toISOString() ?? null,
+    };
+  },
   config,
-  checks: createSystemChecks(db),
+  checks,
   auth: {
     sessions,
-    loginMethod: createLoginMethod(config, {
-      owner: createOwnerStore(db, () => libraries.ensureFirst()),
-      setupToken: config.SETUP_TOKEN,
+    accounts,
+    oidc: createOidc({
+      issuer: signIn.issuer,
+      clientId: signIn.clientId,
+      clientSecret: signIn.clientSecret,
+      redirectUri: `${signIn.publicUrl}/api/auth/callback`,
+      postLogoutRedirectUri: `${signIn.publicUrl}/`,
+      scopes: config.OIDC_SCOPES,
+      signupParams: parseParams(config.OIDC_SIGNUP_PARAMS),
     }),
+    // The sign-in flow cookie is signed with a key derived from the client secret, which only
+    // this server knows: no extra secret to configure.
+    cookieSecret: createHmac('sha256', signIn.clientSecret)
+      .update('photos signin-flow cookie')
+      .digest('base64url'),
+    publicUrl: signIn.publicUrl,
+    inAccount: (accountId, fn) => withAccount(pool, accountId, fn),
   },
-  backups: createBackupApi(db, boss, config),
   library: createLibraryApi(lib, boss, dataDirFor),
   browse,
   curation: createCurationApi(lib, config.TZ),

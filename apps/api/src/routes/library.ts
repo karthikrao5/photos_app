@@ -24,6 +24,7 @@ export const libraryRoutes: FastifyPluginAsyncZod<{ library: LibraryApi }> = asy
     app.post(
       `/scans/:id/${action.replace('Scan', '')}`,
       {
+        config: { access: 'library:admin' },
         schema: {
           tags: ['library'],
           summary,
@@ -48,6 +49,7 @@ export const libraryRoutes: FastifyPluginAsyncZod<{ library: LibraryApi }> = asy
   app.post(
     '/scans',
     {
+      config: { access: 'library:admin' },
       schema: {
         tags: ['library'],
         summary: 'Scan now (ADR-0002, D2.3)',
@@ -76,6 +78,7 @@ export const libraryRoutes: FastifyPluginAsyncZod<{ library: LibraryApi }> = asy
   app.get(
     '/scans/current',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['library'],
         summary: 'The latest scan with progress',
@@ -87,13 +90,17 @@ export const libraryRoutes: FastifyPluginAsyncZod<{ library: LibraryApi }> = asy
 
   app.get(
     '/library/stats',
-    { schema: { tags: ['library'], summary: 'Library counts', response: { 200: LibraryStats } } },
+    {
+      config: { access: 'library:viewer' },
+      schema: { tags: ['library'], summary: 'Library counts', response: { 200: LibraryStats } },
+    },
     async () => library.stats(),
   );
 
   app.post(
     '/library/thumbnails/rebuild',
     {
+      config: { access: 'library:admin' },
       schema: {
         tags: ['library'],
         summary: 'Delete all generated thumbnails and previews and regenerate them (D7.2)',

@@ -9,7 +9,8 @@
     "typecheck": "next typegen && tsc -p tsconfig.json",
     "test": "vitest run",
     "e2e": "playwright test",
-    "docs:shortcuts": "node scripts/gen-shortcuts.ts"
+    "docs:shortcuts": "node scripts/gen-shortcuts.ts",
+    "auth0:cleanup": "node e2e/auth0-cli.ts cleanup"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

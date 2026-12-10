@@ -22,7 +22,8 @@
     "seed:perf": "pnpm --filter @photos/api seed:perf --",
     "bench": "pnpm --filter @photos/api bench --",
     "smoke": "scripts/smoke.sh",
-    "check": "scripts/check.sh"
+    "check": "scripts/check.sh",
+    "auth0:cleanup": "pnpm --filter @photos/web auth0:cleanup"
   },
   "devDependencies": {
     "prettier": "^3.10.2",

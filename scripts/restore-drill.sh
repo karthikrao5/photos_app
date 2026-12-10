@@ -7,22 +7,25 @@
 #   3. Destroy the stack, including its volumes (database and generated images).
 #   4. Start a fresh stack on the same photos folder and restore, following
 #      docs/operations/restore.md step by step.
-#   5. Check the fingerprint matches, the old password and invite still work, and that
-#      thumbnails rebuild after a scan.
+#   5. Check the fingerprint matches, the same Auth0 user signs back in to the same library,
+#      the invite still works, and thumbnails rebuild after a scan.
 #
-# Runs as compose project "photos-drill" on port 18180 (DRILL_PORT) and removes it when done.
-# Set DRILL_KEEP=1 to leave the restored stack running.
+# Runs as compose project "photos-drill" on port 18080 (DRILL_PORT: it must be an allowed
+# callback in Auth0, so don't run it alongside the smoke test) and removes it, and its Auth0
+# test user, when done. Set DRILL_KEEP=1 to leave the restored stack running. Needs .env.auth0.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PROJECT=photos-drill
-PORT=${DRILL_PORT:-18180}
+PORT=${DRILL_PORT:-18080}
 BASE="http://localhost:$PORT"
-PASSWORD="drill password 123"
 WORK=$(mktemp -d)
 JAR="$WORK/cookies"
 mkdir -p "$WORK/photos" "$WORK/backups"
 chmod 0777 "$WORK/backups"
+[[ -f .env.auth0 ]] || { echo "✗ .env.auth0 is missing: see docs/plan/multi-user-plan.md" >&2; exit 1; }
+oidc() { grep -E "^$1=" .env.auth0 | head -1 | cut -d= -f2-; }
+export E2E_RUN_ID="drill$(date +%s)$RANDOM" E2E_USER_FILE="$WORK/user.json"
 cat >"$WORK/env" <<ENV
 PHOTOS_DIR=$WORK/photos
 BACKUPS_DIR=$WORK/backups
@@ -33,7 +36,12 @@ HTTP_PORT=$PORT
 HTTPS_PORT=$((PORT + 363))
 IMAGE_TAG=drill
 SHARING_ENABLED=true
+OIDC_ISSUER=$(oidc OIDC_ISSUER)
+OIDC_CLIENT_ID=$(oidc OIDC_CLIENT_ID)
+OIDC_CLIENT_SECRET=$(oidc OIDC_CLIENT_SECRET)
+PUBLIC_URL=$BASE
 ENV
+chmod 0600 "$WORK/env"
 DC=(docker compose -p "$PROJECT" --env-file "$WORK/env")
 
 cleanup() {
@@ -43,6 +51,7 @@ cleanup() {
     "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
     rm -rf "$WORK"
   fi
+  (cd apps/web && node e2e/auth0-cli.ts cleanup >/dev/null 2>&1) || echo "  (could not delete the Auth0 test user; run 'pnpm auth0:cleanup')"
 }
 trap cleanup EXIT
 
@@ -70,19 +79,16 @@ wait_for() {
   fail "timed out waiting for $url: $expr (last: ${body:0:300})"
 }
 psql_db() { "${DC[@]}" exec -T db psql -U photos -d photos -Atq "$@"; }
-# Sign in with the original password. Few tries, slowly: login is rate-limited (D9.1).
+cli() { "${DC[@]}" exec -T api node dist/cli.js "$@"; }
+# Signs in through Auth0, as the same test user every time (E2E_USER_FILE).
 sign_in() {
-  local code
-  for _ in $(seq 1 5); do
-    code=$(post /api/auth/password/login "{\"password\":\"$PASSWORD\"}" -o "$WORK/login.json" -w '%{http_code}' || true)
-    [[ $code == 200 ]] && return 0
-    sleep 3
-  done
-  fail "could not sign in with the original password (HTTP $code: $(cat "$WORK/login.json" 2>/dev/null))"
+  rm -f "$JAR"
+  (cd apps/web && node e2e/auth0-cli.ts signin "$BASE" admin "$WORK/state.json" "$JAR") >"$WORK/signin.log" 2>&1 \
+    || { sed -E 's#https://[a-z0-9.-]+auth0\.com#https://<tenant>#g' "$WORK/signin.log" | tail -20; fail "Auth0 sign-in failed"; }
 }
 
 # Everything a backup must bring back (ADR-0007): curated data by file path, tags, people,
-# albums in order, edit history, invites, and the owner password. Ids are compared too, since
+# albums in order, edit history, invites, accounts and memberships. Ids are compared too, since
 # history, albums and sessions refer to them.
 fingerprint() {
   psql_db <<'SQL'
@@ -103,7 +109,10 @@ select 'changes', operation_id, count(*), md5(string_agg(item_id || field || coa
 select 'invite', v.id, v.label, v.code_hash, coalesce(v.expires_at::text,''),
   (select string_agg(album_id::text, ',' order by album_id) from invite_albums where invite_id = v.id)
 from invites v order by 2;
-select 'owner', password_hash is not null, md5(coalesce(password_hash,'')) from owner;
+select 'account', a.id, a.email, coalesce(a.disabled_at::text,'') from accounts a order by 2;
+select 'identity', i.issuer, i.subject, i.account_id from identities i order by 2, 3;
+select 'membership', m.library_id, m.account_id, m.role from memberships m order by 2, 3;
+select 'library', l.id, l.name, l.status, coalesce(l.quota_bytes::text,'') from libraries l order by 2;
 select 'settings', key, value::text from settings order by 2;
 SQL
 }
@@ -112,15 +121,10 @@ SQL
 
 step "Starting the original stack"
 "${DC[@]}" up -d --build --wait >"$WORK/up.log" 2>&1 || { cat "$WORK/up.log"; fail "compose up failed"; }
-for _ in $(seq 1 15); do
-  code=$(post /api/auth/password/setup "{\"password\":\"$PASSWORD\"}" -o "$WORK/setup.json" -w '%{http_code}' || true)
-  [[ $code == 200 ]] && break
-  sleep 1
-done
-[[ $code == 200 ]] || fail "first-run setup failed (HTTP $code: $(cat "$WORK/setup.json"))"
 sign_in
-# Library routes live under /api/libraries/<id> (plan M1); first-run setup creates one.
-L="/api/libraries/$(api "$BASE/api/libraries" | json "d['libraries'][0]['id']")"
+lib_id=$(post /api/libraries '{"name":"Drill library"}' | json "d['id']")
+cli libraries:approve "$lib_id" | grep -q '^Approved' || fail "approval failed"
+L="/api/libraries/$lib_id"
 
 step "Scanning the fixture library"
 api -X POST "$BASE$L/scans" >/dev/null
@@ -154,34 +158,29 @@ printf '  %s rows fingerprinted (%s items, %s history operations)\n' "$(wc -l <"
   "$(grep -c '^item|' "$WORK/before.txt")" "$(grep -c '^op|' "$WORK/before.txt")"
 
 step "Backing up"
-before_runs=$(api "$BASE/api/backups" | json "sum(r['status']=='succeeded' for r in d['runs'])")
-[[ $(api -o /dev/null -w '%{http_code}' -X POST "$BASE/api/backups") == 202 ]] || fail "backup request refused"
-wait_for /api/backups "sum(r['status']=='succeeded' for r in d['runs'])>$before_runs and not d['running']" 120
-backup=$(api "$BASE/api/backups" | json "[r for r in d['runs'] if r['status']=='succeeded'][0]['fileName']")
-sha=$(api "$BASE/api/backups" | json "[r for r in d['runs'] if r['status']=='succeeded'][0]['sha256']")
+cli backup:run >"$WORK/backup-run.txt" 2>&1 || fail "backup:run: $(cat "$WORK/backup-run.txt")"
+read -r backup sha < <(psql_db -F ' ' -c "select file_name, sha256 from backup_runs where status = 'succeeded' order by started_at desc limit 1")
 [[ $(sha256sum "$WORK/backups/$backup" | cut -d' ' -f1) == "$sha" ]] || fail "backup checksum mismatch"
-echo "  $backup ($(du -h "$WORK/backups/$backup" | cut -f1)), SHA-256 matches Settings → Backups"
+echo "  $backup ($(du -h "$WORK/backups/$backup" | cut -f1)), SHA-256 matches backup:status"
 
 step "Destroying the stack, database and generated images included"
 "${DC[@]}" down -v >/dev/null 2>&1
 [[ -z $(docker volume ls -q --filter "name=${PROJECT}_") ]] || fail "volumes survived: $(docker volume ls -q --filter "name=${PROJECT}_")"
-rm -f "$JAR"
-
 step "Fresh install: database and migrations (restore.md step 1)"
 "${DC[@]}" up -d --wait db >/dev/null 2>&1 || fail "db did not start"
 "${DC[@]}" run --rm migrate >/dev/null 2>&1 || fail "migrations failed"
 
 step "Restore (step 2)"
-"${DC[@]}" run --rm --no-deps worker node dist/cli.js restore-backup "/backups/$backup" 2>&1 | tail -2
+"${DC[@]}" run --rm --no-deps worker node dist/cli.js restore "/backups/$backup" 2>&1 | tail -2
 # A second restore without --force must refuse: the library is no longer empty.
-if "${DC[@]}" run --rm --no-deps worker node dist/cli.js restore-backup "/backups/$backup" >/dev/null 2>&1; then
+if "${DC[@]}" run --rm --no-deps worker node dist/cli.js restore "/backups/$backup" >/dev/null 2>&1; then
   fail "restore over a non-empty library ran without --force"
 fi
 
-step "Start everything and sign in with the original password (steps 3–4)"
+step "Start everything; the same Auth0 user signs back in to the same library (steps 3–4)"
 "${DC[@]}" up -d --wait >"$WORK/up2.log" 2>&1 || { cat "$WORK/up2.log"; fail "compose up failed"; }
 sign_in
-[[ "$L" == "/api/libraries/$(api "$BASE/api/libraries" | json "d['libraries'][0]['id']")" ]] || fail "library id changed in the restore"
+[[ $(api "$BASE/api/libraries" | json "[l['id'] for l in d['libraries']]") == "['$lib_id']" ]] || fail "library or membership not restored"
 
 step "Curated data, albums, history, invites and settings match the backup"
 fingerprint >"$WORK/after.txt"

@@ -3,21 +3,21 @@
  *
  *   pnpm bench [--runs 20] [--json out.json] [--library <id>]
  *
- * Calls go through the real HTTP app (routing, validation, serialization) with an owner
- * session, against the dev database, using the same requests the web app makes. Exits non-zero
+ * Calls go through the real HTTP app (routing, validation, serialization, role checks) with a
+ * session for one of the library's admins, against the dev database, using the same requests the web app makes. Exits non-zero
  * if any target is missed.
  */
 import { writeFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { buildApp } from '../src/app.ts';
-import { passwordLoginMethod } from '../src/auth/methods/password.ts';
+import { createAccountStore } from '../src/auth/accounts.ts';
 import { createSessionStore } from '../src/auth/sessions.ts';
 import { createDb } from '../src/db/client.ts';
 import { createBrowseApi } from '../src/library/browse.ts';
 import { createCurationApi } from '../src/library/curation.ts';
 import { createSource } from '../src/library/source.ts';
-import { loadConfig } from '../src/config.ts';
-import { scopedDb, withLibrary } from '../src/db/scope.ts';
+import { adminDatabaseUrl, loadConfig } from '../src/config.ts';
+import { scopedDb, withAccount, withLibrary } from '../src/db/scope.ts';
 import { libraryDataDir } from '../src/jobs/library-jobs.ts';
 import { createLibrariesService } from '../src/library/libraries.ts';
 import type { InLibrary } from '../src/routes/scoping.ts';
@@ -28,12 +28,15 @@ const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 
 const RUNS = Number(flag('--runs')) || 20;
 const config = loadConfig();
 const { db, pool } = createDb(config.DATABASE_URL);
-const library = await pickLibrary(db, args);
+const admin = createDb(adminDatabaseUrl(config));
+const library = await pickLibrary(admin.db, args);
+await admin.pool.end();
+if (!library.adminAccountId) throw new Error(`Library "${library.name}" has no admin.`);
 const lib = scopedDb();
-const inLibrary: InLibrary = (id, fn) => withLibrary(pool, id, null, fn);
+const inLibrary: InLibrary = (id, accountId, fn) => withLibrary(pool, id, accountId, fn);
 
 const total = (
-  await inLibrary(library.id, () =>
+  await inLibrary(library.id, library.adminAccountId, () =>
     lib.execute<{ n: number }>(sql`select count(*)::int n from items`),
   )
 ).rows[0]!.n;
@@ -42,7 +45,7 @@ if (total < 90_000) {
   process.exit(1);
 }
 
-// The real app, with a session minted directly (no password needed).
+// The real app, with a session minted directly for the library's admin (no sign-in needed).
 const sessions = createSessionStore(db);
 const unused = new Proxy(
   {},
@@ -50,11 +53,18 @@ const unused = new Proxy(
 ) as never;
 const app = await buildApp({
   inLibrary,
-  libraries: createLibrariesService(db),
+  libraries: createLibrariesService(lib),
+  libraryHealth: unused,
   config,
   checks: unused,
-  auth: { sessions, loginMethod: passwordLoginMethod({ owner: unused }) },
-  backups: unused,
+  auth: {
+    sessions,
+    accounts: createAccountStore(pool, db),
+    oidc: unused,
+    cookieSecret: 'bench',
+    publicUrl: 'http://localhost',
+    inAccount: (accountId, fn) => withAccount(pool, accountId, fn),
+  },
   library: unused,
   browse: createBrowseApi(lib, createSource(config.PHOTOS_SOURCE_DIR), () =>
     libraryDataDir(config.DATA_DIR),
@@ -64,7 +74,7 @@ const app = await buildApp({
   maintenance: unused,
   share: { enabled: false, invites: unused, sessions, browse: unused, redeem: unused },
 });
-const { token } = await sessions.create('owner', 'bench');
+const { token } = await sessions.create({ accountId: library.adminAccountId }, 'bench');
 const headers = {
   cookie: `photos_session=${token}`,
   origin: 'http://localhost',
@@ -181,7 +191,7 @@ await measure('Counts (Inbox, Trash, rejected, missing)', 50, RUNS, async () => 
 
 // ---- Bulk edit and undo (D4.3, D4.4) ----
 const ids = (
-  await inLibrary(library.id, () =>
+  await inLibrary(library.id, library.adminAccountId, () =>
     lib.execute<{ id: string }>(
       sql`select id from items where trashed_at is null order by random() limit 10000`,
     ),
@@ -256,7 +266,7 @@ await measure(
 );
 
 // Clean up bench tags and the history the bench created.
-await inLibrary(library.id, async () => {
+await inLibrary(library.id, library.adminAccountId, async () => {
   await lib.execute(sql`delete from tags where name like 'bench-%'`);
   await lib.execute(sql`delete from edit_operations where summary like '%bench-%'`);
 });

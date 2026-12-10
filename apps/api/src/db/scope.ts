@@ -12,7 +12,8 @@ import * as schema from './schema.ts';
  */
 interface Scope {
   db: Db;
-  libraryId: string;
+  /** Null in an account scope (withAccount): tenant tables then look empty. */
+  libraryId: string | null;
   accountId: string | null;
   pool: pg.Pool;
 }
@@ -32,8 +33,13 @@ export function currentScope(): Scope | undefined {
 /** The library the current request or job works on. Throws outside a library scope. */
 export function currentLibraryId(): string {
   const scope = storage.getStore();
-  if (!scope) throw new NoLibraryScopeError();
+  if (!scope?.libraryId) throw new NoLibraryScopeError();
   return scope.libraryId;
+}
+
+/** The signed-in account of the current scope, if any. */
+export function currentAccountId(): string | null {
+  return storage.getStore()?.accountId ?? null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,12 +61,40 @@ export async function withLibrary<T>(
     if (existing.libraryId === libraryId) return fn();
     throw new Error('a library scope cannot contain another library scope');
   }
+  return openScope(pool, libraryId, accountId, fn);
+}
+
+/**
+ * Runs `fn` with a connection scoped to an account and no library (ADR-0011): it sees that
+ * account, its memberships and the libraries it belongs to or asked for, and no library
+ * contents. Inside a scope of the same account, reuses it.
+ */
+export async function withAccount<T>(
+  pool: pg.Pool,
+  accountId: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  if (!isUuid(accountId)) throw new Error(`not an account id: ${accountId}`);
+  const existing = storage.getStore();
+  if (existing) {
+    if (existing.accountId === accountId) return fn();
+    throw new Error('a scope cannot contain another account scope');
+  }
+  return openScope(pool, null, accountId, fn);
+}
+
+async function openScope<T>(
+  pool: pg.Pool,
+  libraryId: string | null,
+  accountId: string | null,
+  fn: () => Promise<T>,
+): Promise<T> {
   const client = await pool.connect();
   let broken: Error | undefined;
   try {
     await client.query(
       `select set_config('app.library_id', $1, false), set_config('app.account_id', $2, false)`,
-      [libraryId, accountId ?? ''],
+      [libraryId ?? '', accountId ?? ''],
     );
     const db: Db = drizzle({ client, schema, casing: 'snake_case' });
     return await storage.run({ db, libraryId, accountId, pool }, fn);
@@ -84,10 +118,11 @@ export async function inParallel<T extends unknown[]>(
   ...fns: { [K in keyof T]: () => Promise<T[K]> }
 ): Promise<T> {
   const scope = storage.getStore();
-  if (!scope) throw new NoLibraryScopeError();
+  if (!scope?.libraryId) throw new NoLibraryScopeError();
+  const { pool, libraryId, accountId } = scope;
   const [first, ...rest] = fns;
   const sibling = <R>(fn: () => Promise<R>) =>
-    storage.exit(() => withLibrary(scope.pool, scope.libraryId, scope.accountId, fn));
+    storage.exit(() => withLibrary(pool, libraryId, accountId, fn));
   return (await Promise.all([first!(), ...rest.map(sibling)])) as T;
 }
 
@@ -98,7 +133,7 @@ export async function inParallel<T extends unknown[]>(
 export function parallel<T extends unknown[]>(
   ...fns: { [K in keyof T]: () => Promise<T[K]> }
 ): Promise<T> {
-  if (storage.getStore()) return inParallel<T>(...fns);
+  if (storage.getStore()?.libraryId) return inParallel<T>(...fns);
   return Promise.all(fns.map((fn) => fn())) as Promise<T>;
 }
 

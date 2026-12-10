@@ -177,6 +177,17 @@ export function Viewer({
               View original
             </button>
           )}
+          {item && !item.missing && (
+            // Every member can download originals (ADR-0013, D13.1).
+            <a
+              className="button secondary"
+              href={`${lib.original(item.id)}?download`}
+              download
+              data-testid="download-original"
+            >
+              Download
+            </a>
+          )}
           <button
             type="button"
             className="secondary"

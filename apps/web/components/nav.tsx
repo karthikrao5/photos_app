@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 import { api } from '@/lib/browser-api';
+import { useCan } from '@/lib/role';
 import { useLibrary } from '@/lib/use-library';
 import { ShowRejectedToggle } from './prefs';
 import { useLibraryVersion } from './toasts';
@@ -32,6 +33,8 @@ export function NavLinks() {
   const counts = useCounts();
   const path = usePathname();
   const lib = useLibrary();
+  // Curation pages are for editors and admins (ADR-0013, D13.1).
+  const editor = useCan('editor');
   const link = (to: string, label: string, n?: number) => {
     const href = lib.href(to);
     return (
@@ -48,12 +51,11 @@ export function NavLinks() {
   return (
     <>
       {link('/', 'Photos')}
-      {link('/inbox', 'Inbox', counts?.inbox ?? 0)}
+      {editor && link('/inbox', 'Inbox', counts?.inbox ?? 0)}
       {link('/albums', 'Albums')}
       {link('/folders', 'Folders')}
-      {link('/trash', 'Trash', counts?.trash)}
-      {!!counts?.missing && link('/missing', 'Missing', counts.missing)}
-      {link('/status', 'Status')}
+      {editor && link('/trash', 'Trash', counts?.trash)}
+      {editor && !!counts?.missing && link('/missing', 'Missing', counts.missing)}
       {link('/settings', 'Settings')}
       <ShowRejectedToggle />
     </>

@@ -2,7 +2,7 @@ import type { ViewerAlbumResponse } from '@photos/shared';
 
 /**
  * The share viewer's only way to talk to the server: the public share API (ADR-0009 D9.5).
- * Deliberately separate from the owner's API client.
+ * Deliberately separate from the account API client.
  */
 const BASE = '/api/public/s';
 

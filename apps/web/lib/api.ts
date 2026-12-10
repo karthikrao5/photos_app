@@ -4,7 +4,7 @@ import { cookies } from 'next/headers';
 
 /**
  * Server-side API client. Server components reach the API directly over the internal network
- * (API_INTERNAL_URL) and forward the browser's cookies, so the API sees the owner's session.
+ * (API_INTERNAL_URL) and forward the browser's cookies, so the API sees the account's session.
  * Browsers use relative /api URLs routed by the reverse proxy. Pass the page's library for
  * library routes.
  */

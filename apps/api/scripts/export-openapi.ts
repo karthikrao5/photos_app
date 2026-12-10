@@ -2,7 +2,6 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '../src/app.ts';
-import { passwordLoginMethod } from '../src/auth/methods/password.ts';
 
 // Builds the app with stub dependencies (no DB needed) and writes the OpenAPI spec that the
 // typed client in packages/api-client is generated from.
@@ -11,11 +10,11 @@ const out = path.resolve(here, '../../../packages/api-client/openapi.json');
 
 const unused = () => Promise.reject(new Error('not available during export'));
 const app = await buildApp({
-  inLibrary: (_id, fn) => fn(),
-  libraries: { listOpen: unused, isOpen: unused, ensureFirst: unused },
-  config: { APP_VERSION: 'dev', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' },
-  checks: { database: unused, workerHeartbeat: unused, pathAccess: unused, backup: unused },
-  backups: { get: unused, request: unused },
+  inLibrary: (_id, _account, fn) => fn(),
+  libraries: { access: unused, open: unused, request: unused },
+  libraryHealth: unused,
+  config: { APP_VERSION: 'dev' },
+  checks: { database: unused },
   browse: {
     timelineIndex: unused,
     timelineDays: unused,
@@ -69,17 +68,14 @@ const app = await buildApp({
       create: unused,
       resolve: unused,
       revoke: unused,
-      revokeAllOwner: unused,
+      revokeAllForAccount: unused,
       purgeExpired: unused,
     },
-    loginMethod: passwordLoginMethod({
-      owner: {
-        getPasswordHash: unused,
-        setInitialPassword: unused,
-        changePassword: unused,
-        clearPassword: unused,
-      },
-    }),
+    accounts: { signIn: unused, active: unused, me: unused },
+    oidc: { begin: unused, complete: unused, logoutUrl: unused },
+    cookieSecret: 'export',
+    publicUrl: 'http://localhost',
+    inAccount: (_id, fn) => fn(),
   },
 });
 await app.ready();

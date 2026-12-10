@@ -40,6 +40,7 @@ export const albumRoutes: FastifyPluginAsyncZod<{ organize: OrganizeApi }> = asy
   app.get(
     '/albums',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['albums'],
         summary: 'All albums with counts and covers',
@@ -52,6 +53,7 @@ export const albumRoutes: FastifyPluginAsyncZod<{ organize: OrganizeApi }> = asy
   app.post(
     '/albums',
     {
+      config: { access: 'library:editor' },
       schema: {
         tags: ['albums'],
         summary: 'Create an album',
@@ -73,6 +75,7 @@ export const albumRoutes: FastifyPluginAsyncZod<{ organize: OrganizeApi }> = asy
   app.get(
     '/albums/:id',
     {
+      config: { access: 'library:viewer' },
       schema: { tags: ['albums'], params: Id, response: { 200: AlbumSummary, 404: ErrorResponse } },
     },
     async (req, reply) =>
@@ -83,6 +86,7 @@ export const albumRoutes: FastifyPluginAsyncZod<{ organize: OrganizeApi }> = asy
   app.patch(
     '/albums/:id',
     {
+      config: { access: 'library:editor' },
       schema: {
         tags: ['albums'],
         summary: 'Rename, describe, or set the cover',
@@ -104,6 +108,7 @@ export const albumRoutes: FastifyPluginAsyncZod<{ organize: OrganizeApi }> = asy
   app.delete(
     '/albums/:id',
     {
+      config: { access: 'library:editor' },
       schema: {
         tags: ['albums'],
         summary: 'Delete an album (its photos stay in the library)',
@@ -120,6 +125,7 @@ export const albumRoutes: FastifyPluginAsyncZod<{ organize: OrganizeApi }> = asy
   app.get(
     '/folders',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['folders'],
         summary:

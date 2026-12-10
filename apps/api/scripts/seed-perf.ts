@@ -101,7 +101,14 @@ const reset = args.includes('--reset');
 // One connection: the seed uses temp tables, and the library scope is a session setting.
 const { db, pool } = createDb(process.env.DATABASE_URL!);
 pool.options.max = 1;
-const library = await pickLibrary(db, args);
+const library = await (async () => {
+  const admin = createDb(process.env.DATABASE_ADMIN_URL!);
+  try {
+    return await pickLibrary(admin.db, args);
+  } finally {
+    await admin.pool.end();
+  }
+})();
 await db.execute(sql`select set_config('app.library_id', ${library.id}, false)`);
 const META_KEY = `${META_KEY_PREFIX}:${library.id}`;
 const t0 = Date.now();

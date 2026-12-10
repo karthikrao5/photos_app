@@ -1,9 +1,10 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { MemberRole, MeResponse } from '@photos/shared';
 import { buildApp, type AppDeps } from '../src/app.ts';
-import { passwordLoginMethod } from '../src/auth/methods/password.ts';
-import type { OwnerStore } from '../src/auth/owner.ts';
+import type { AccountStore, VerifiedIdentity } from '../src/auth/accounts.ts';
+import type { Oidc } from '../src/auth/oidc.ts';
 import { SESSION_IDLE_TTL_MS, type Session, type SessionStore } from '../src/auth/sessions.ts';
-import type { BackupApi } from '../src/routes/backups.ts';
+import { LibraryRequestPendingError, type LibrariesService } from '../src/library/libraries.ts';
 import type { LibraryApi } from '../src/routes/library.ts';
 import type { BrowseApi } from '../src/library/browse.ts';
 import type { OrganizeApi } from '../src/routes/albums.ts';
@@ -16,32 +17,103 @@ import { TEST_LIBRARY_ID } from './db/ids.ts';
 /** `/api/<library route>` → `/api/libraries/<test library>/<library route>` (plan M1). */
 export function libUrl(url: string, libraryId = TEST_LIBRARY_ID): string {
   return url.replace(
-    /^\/api\/(?!auth\/|public\/|backups|status|ready|health|libraries|docs)/,
+    /^\/api\/(?!auth\/|public\/|me$|ready|health|libraries|docs)/,
     `/api/libraries/${libraryId}/`,
   );
 }
 
 export const testConfig = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' };
 
-/** In-memory stand-ins for the Postgres stores (those are covered by test/db/*.test.ts). */
-export function memoryOwnerStore(
-  initialHash: string | null = null,
-): OwnerStore & { hash: string | null } {
+/**
+ * In-memory accounts, identities, libraries and memberships, standing in for the Postgres
+ * stores (those are covered by test/db/*.test.ts).
+ */
+export interface MemoryWorld {
+  accounts: Map<string, { id: string; email: string; name: string | null; disabled: boolean }>;
+  identities: Map<string, string>;
+  /** `${libraryId}|${accountId}` → role */
+  members: Map<string, MemberRole>;
+  libraries: Map<string, { id: string; name: string; status: 'pending' | 'approved'; by: string }>;
+}
+
+export function memoryWorld(): MemoryWorld {
   return {
-    hash: initialHash,
-    async getPasswordHash() {
-      return this.hash;
+    accounts: new Map(),
+    identities: new Map(),
+    members: new Map(),
+    libraries: new Map([
+      [TEST_LIBRARY_ID, { id: TEST_LIBRARY_ID, name: 'Test library', status: 'approved', by: '' }],
+    ]),
+  };
+}
+
+export function memoryAccountStore(
+  world: MemoryWorld,
+): Pick<AccountStore, 'signIn' | 'active' | 'me'> {
+  return {
+    async signIn(id: VerifiedIdentity) {
+      const key = `${id.issuer}|${id.subject}`;
+      const existing = world.identities.get(key);
+      if (existing) {
+        const a = world.accounts.get(existing)!;
+        Object.assign(a, { email: id.email, name: id.name });
+        return a.disabled ? { disabled: true as const } : { accountId: a.id, created: false };
+      }
+      const accountId = randomUUID();
+      world.accounts.set(accountId, {
+        id: accountId,
+        email: id.email,
+        name: id.name,
+        disabled: false,
+      });
+      world.identities.set(key, accountId);
+      return { accountId, created: true };
     },
-    async setInitialPassword(hash) {
-      if (this.hash !== null) return false;
-      this.hash = hash;
-      return true;
+    async active(accountId) {
+      const a = world.accounts.get(accountId);
+      return a && !a.disabled ? { id: a.id } : null;
     },
-    async changePassword(hash) {
-      this.hash = hash;
+    async me(accountId): Promise<MeResponse> {
+      const a = world.accounts.get(accountId)!;
+      const libraries = [...world.members]
+        .filter(([k]) => k.endsWith(`|${accountId}`))
+        .map(([k, role]) => ({ lib: world.libraries.get(k.split('|')[0]!)!, role }))
+        .filter(({ lib }) => lib.status === 'approved')
+        .map(({ lib, role }) => ({ id: lib.id, name: lib.name, role }));
+      const pending = [...world.libraries.values()]
+        .filter((l) => l.status === 'pending' && l.by === accountId)
+        .map((l) => ({ id: l.id, name: l.name, createdAt: new Date(0).toISOString() }));
+      return {
+        account: { id: a.id, email: a.email, name: a.name },
+        libraries,
+        pending,
+        lastLibraryId: null,
+      };
     },
-    async clearPassword() {
-      this.hash = null;
+  };
+}
+
+export function memoryLibraries(world: MemoryWorld): LibrariesService {
+  return {
+    async access(libraryId, accountId) {
+      const a = world.accounts.get(accountId);
+      if (!a || a.disabled) return { active: false, role: null };
+      const lib = world.libraries.get(libraryId);
+      const role = world.members.get(`${libraryId}|${accountId}`) ?? null;
+      return { active: true, role: lib?.status === 'approved' ? role : null };
+    },
+    async open(libraryId) {
+      const lib = world.libraries.get(libraryId)!;
+      return { id: lib.id, name: lib.name };
+    },
+    async request(accountId, name) {
+      const pending = [...world.libraries.values()].some(
+        (l) => l.status === 'pending' && l.by === accountId,
+      );
+      if (pending) throw new LibraryRequestPendingError();
+      const id = randomUUID();
+      world.libraries.set(id, { id, name, status: 'pending', by: accountId });
+      return { id, name };
     },
   };
 }
@@ -51,17 +123,20 @@ export function memorySessionStore(): SessionStore & { all: Map<string, Session>
   const h = (t: string) => createHash('sha256').update(t).digest('base64url');
   return {
     all,
-    async create(kind, _userAgent, viewer) {
+    async create(owner) {
       const token = randomBytes(32).toString('base64url');
       const now = new Date();
+      const viewer = 'inviteId' in owner ? owner : null;
       const session: Session = {
         tokenHash: h(token),
-        kind,
+        kind: viewer ? 'viewer' : 'account',
         createdAt: now,
         lastSeenAt: now,
         expiresAt: new Date(now.getTime() + SESSION_IDLE_TTL_MS),
+        accountId: 'accountId' in owner ? owner.accountId : null,
         inviteId: viewer?.inviteId ?? null,
         libraryId: viewer?.libraryId ?? null,
+        idToken: 'idToken' in owner ? (owner.idToken ?? null) : null,
       };
       all.set(session.tokenHash, session);
       return { token, session };
@@ -71,13 +146,46 @@ export function memorySessionStore(): SessionStore & { all: Map<string, Session>
       return s && s.expiresAt > now ? { session: s, touched: false } : null;
     },
     async revoke(token) {
+      const s = all.get(h(token));
       all.delete(h(token));
+      return s?.idToken ?? null;
     },
-    async revokeAllOwner() {
-      for (const [k, s] of all) if (s.kind === 'owner') all.delete(k);
+    async revokeAllForAccount(accountId) {
+      for (const [k, s] of all) if (s.accountId === accountId) all.delete(k);
     },
     async purgeExpired() {
       return 0;
+    },
+  };
+}
+
+type FakeIdentity = VerifiedIdentity & { emailVerified?: boolean };
+
+/**
+ * A stand-in provider for route tests: `codes` maps an authorization code to the identity the
+ * provider would vouch for. test/oidc.test.ts covers the real client against a stub provider.
+ */
+export function fakeOidc(): Oidc & { codes: Map<string, FakeIdentity> } {
+  const codes = new Map<string, FakeIdentity>();
+  return {
+    codes,
+    async begin(intent, next) {
+      const flow = { state: randomUUID(), nonce: randomUUID(), verifier: randomUUID(), next };
+      return { url: `https://idp.test/authorize?state=${flow.state}&intent=${intent}`, flow };
+    },
+    async complete(url, flow) {
+      if (url.searchParams.get('error')) return { ok: false, reason: 'denied' };
+      if (url.searchParams.get('state') !== flow.state) {
+        return { ok: false, reason: 'failed', detail: 'state mismatch' };
+      }
+      const id = codes.get(url.searchParams.get('code') ?? '');
+      if (!id) return { ok: false, reason: 'failed', detail: 'unknown code' };
+      if (id.emailVerified === false) return { ok: false, reason: 'email_unverified' };
+      const { emailVerified: _, ...identity } = id;
+      return { ok: true, identity, idToken: `id-token-for-${identity.subject}` };
+    },
+    async logoutUrl(idToken) {
+      return `https://idp.test/logout${idToken ? `?id_token_hint=${idToken}` : ''}`;
     },
   };
 }
@@ -146,52 +254,30 @@ export function unavailableBrowseApi(): BrowseApi {
   };
 }
 
-/** In-memory backups API: `queued` is true while a requested backup hasn't "run". */
-export function memoryBackupApi(): BackupApi & { queued: boolean } {
-  return {
-    queued: false,
-    async get() {
-      return {
-        state: 'ok',
-        lastSuccessAt: null,
-        running: this.queued,
-        schedule: '0 3 * * *',
-        retentionDays: 14,
-        runs: [],
-      };
-    },
-    async request() {
-      if (this.queued) return false;
-      this.queued = true;
-      return true;
-    },
-  };
-}
-
-/** Cheap scrypt parameters so tests stay fast; production uses DEFAULT_SCRYPT. */
-export const FAST_SCRYPT = { log2N: 10, r: 8, p: 1 };
+export const TEST_PUBLIC_URL = 'http://photos.test';
 
 export async function buildTestApp(
   overrides: Partial<Omit<AppDeps, 'auth'>> & {
-    owner?: ReturnType<typeof memoryOwnerStore>;
     sessions?: ReturnType<typeof memorySessionStore>;
+    world?: MemoryWorld;
+    oidc?: Oidc;
     rateLimit?: { max: number; timeWindow: string | number };
-    setupToken?: string;
   } = {},
 ) {
-  const owner = overrides.owner ?? memoryOwnerStore();
   const sessions = overrides.sessions ?? memorySessionStore();
+  const world = overrides.world ?? memoryWorld();
+  const oidc = overrides.oidc ?? fakeOidc();
   const app = await buildApp({
-    inLibrary: (_libraryId, fn) => fn(),
-    libraries: {
-      listOpen: async () => [{ id: TEST_LIBRARY_ID, name: 'Test library' }],
-      isOpen: async (id) => id === TEST_LIBRARY_ID,
-      ensureFirst: async () => {},
-    },
+    inLibrary: (_libraryId, _accountId, fn) => fn(),
+    libraries: memoryLibraries(world),
+    libraryHealth: async () => ({
+      folderReadable: true,
+      processing: 'ok',
+      workerLastSeenAt: new Date().toISOString(),
+    }),
     config: testConfig,
     checks: okChecks(),
     ...overrides,
-    backups: overrides.backups ?? memoryBackupApi(),
     library: overrides.library ?? unavailableLibraryApi(),
     browse: overrides.browse ?? unavailableBrowseApi(),
     curation: overrides.curation ?? unavailableCurationApi(),
@@ -209,12 +295,12 @@ export async function buildTestApp(
     },
     auth: {
       sessions,
-      loginMethod: passwordLoginMethod({
-        owner,
-        scrypt: FAST_SCRYPT,
-        rateLimit: overrides.rateLimit,
-        setupToken: overrides.setupToken,
-      }),
+      accounts: memoryAccountStore(world),
+      oidc,
+      cookieSecret: 'test-cookie-secret',
+      publicUrl: TEST_PUBLIC_URL,
+      inAccount: (_id, fn) => fn(),
+      rateLimit: overrides.rateLimit,
     },
   });
   // Tests name library routes as /api/<route>; send them to the test library's prefix.
@@ -227,7 +313,29 @@ export async function buildTestApp(
           ? { ...opts, url: libUrl(opts.url) }
           : opts,
     );
-  return { app, owner, sessions };
+
+  /**
+   * A signed-in account with `role` in the test library (null: no membership), and its Cookie
+   * header value.
+   */
+  async function signInAs(
+    role: MemberRole | null = 'admin',
+    opts: { libraryId?: string; email?: string; accountId?: string } = {},
+  ) {
+    // An existing account id when the stores are the real Postgres ones (test/db).
+    const accountId = opts.accountId ?? randomUUID();
+    world.accounts.set(accountId, {
+      id: accountId,
+      email: opts.email ?? `${role ?? 'nobody'}@example.com`,
+      name: null,
+      disabled: false,
+    });
+    if (role) world.members.set(`${opts.libraryId ?? TEST_LIBRARY_ID}|${accountId}`, role);
+    const { token } = await sessions.create({ accountId });
+    return { accountId, cookie: `photos_session=${token}` };
+  }
+
+  return { app, sessions, world, oidc, signInAs };
 }
 
 /** Extracts "name=value" from a Set-Cookie header, for sending back as a Cookie header. */

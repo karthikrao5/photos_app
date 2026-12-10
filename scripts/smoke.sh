@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# End-to-end check of the Docker Compose stack: build, start, first-run setup, sign in, status,
-# backups. Runs as compose project "photos-test" on port 18080 (SMOKE_PORT) and removes it,
-# including its volumes, when done. Set SMOKE_KEEP=1 to leave the stack running.
+# End-to-end check of the Docker Compose stack: build, start, sign in through Auth0, ask for a
+# library and approve it, status, backups. Runs as compose project "photos-test" on port 18080
+# (SMOKE_PORT) and removes it, including its volumes and this run's Auth0 test users, when
+# done. Set SMOKE_KEEP=1 to leave the stack running. Needs .env.auth0 (plan M3).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,6 +14,12 @@ JAR="$WORK/cookies"
 mkdir -p "$WORK/photos" "$WORK/backups"
 chmod 0777 "$WORK/backups"
 
+[[ -f .env.auth0 ]] || { echo "✗ .env.auth0 is missing: see docs/plan/multi-user-plan.md" >&2; exit 1; }
+# Only the sign-in settings go to the containers; the Management API credentials stay with the
+# test tooling (apps/web/e2e/auth0.ts).
+oidc() { grep -E "^$1=" .env.auth0 | head -1 | cut -d= -f2-; }
+export E2E_RUN_ID="smoke$(date +%s)$RANDOM"
+
 cat >"$WORK/env" <<ENV
 PHOTOS_DIR=$WORK/photos
 BACKUPS_DIR=$WORK/backups
@@ -23,7 +30,12 @@ HTTP_PORT=$PORT
 HTTPS_PORT=$((PORT + 363))
 IMAGE_TAG=smoke
 SHARING_ENABLED=true
+OIDC_ISSUER=$(oidc OIDC_ISSUER)
+OIDC_CLIENT_ID=$(oidc OIDC_CLIENT_ID)
+OIDC_CLIENT_SECRET=$(oidc OIDC_CLIENT_SECRET)
+PUBLIC_URL=$BASE
 ENV
+chmod 0600 "$WORK/env"
 
 DC=(docker compose -p "$PROJECT" --env-file "$WORK/env")
 
@@ -34,6 +46,7 @@ cleanup() {
     "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
     rm -rf "$WORK"
   fi
+  (cd apps/web && node e2e/auth0-cli.ts cleanup >/dev/null 2>&1) || echo "  (could not delete Auth0 test users; run 'pnpm auth0:cleanup')"
 }
 trap cleanup EXIT
 
@@ -63,36 +76,45 @@ for f in scripts/smoke.d/*.setup.sh; do [[ -e "$f" ]] && source "$f"; done
 step "Building and starting the stack"
 "${DC[@]}" up -d --build --wait >"$WORK/up.log" 2>&1 || { cat "$WORK/up.log"; fail "compose up failed"; }
 
-step "First run redirects to setup"
+# Server commands, as an operator runs them (ADR-0011, D11.2).
+cli() { "${DC[@]}" exec -T api node dist/cli.js "$@"; }
+
+step "Signed-out visits go to sign-in"
 # The web container can answer before it reaches the API on a cold start; give it a few tries.
 for _ in $(seq 1 15); do
-  loc=$(curl -sS -o /dev/null -w '%{redirect_url}' "$BASE/login" || true)
-  [[ "$loc" == "$BASE/setup" ]] && break
+  loc=$(curl -sS -o /dev/null -w '%{redirect_url}' "$BASE/" || true)
+  [[ "$loc" == "$BASE/signin?next=%2F" ]] && break
   sleep 1
 done
-[[ "$loc" == "$BASE/setup" ]] || fail "expected redirect to /setup, got '$loc'"
+[[ "$loc" == "$BASE/signin?next=%2F" ]] || fail "expected redirect to /signin, got '$loc'"
+[[ $(curl -sS -o /dev/null -w '%{http_code}' "$BASE/api/me") == 401 ]] || fail "/api/me without a session"
 
-step "Setup and sign-in"
-api -H 'content-type: application/json' -d '{"password":"smoke test password"}' \
-  "$BASE/api/auth/password/setup" | grep -q '"ok":true' || fail "setup failed"
-# Library routes live under /api/libraries/<id> (plan M1); first-run setup creates one.
-L="/api/libraries/$(api "$BASE/api/libraries" | json "d['libraries'][0]['id']")"
-# The home page opens the first library (/l/<id>).
+step "Sign in through Auth0, ask for a library, approve it with a server command"
+(cd apps/web && node e2e/auth0-cli.ts signin "$BASE" alice "$WORK/state.json" "$JAR") >"$WORK/signin.log" 2>&1 \
+  || { sed -E 's#https://[a-z0-9.-]+auth0\.com#https://<tenant>#g' "$WORK/signin.log" | tail -20; fail "Auth0 sign-in failed"; }
+id=$(api -H 'content-type: application/json' -d '{"name":"Smoke library"}' "$BASE/api/libraries" | json "d['id']")
+api "$BASE/api/me" | json "[p['id'] for p in d['pending']]" | grep -q "$id" || fail "library not pending"
+cli actions | grep -q "library $id" || fail "no server action for the library request"
+cli libraries:approve "$id" | grep -q '^Approved' || fail "approval failed"
+L="/api/libraries/$id"
+# The home page opens the library (/l/<id>).
 home=$(api -L -o /dev/null -w '%{http_code} %{url_effective}' "$BASE/")
-home_re='^200 .*/l/[0-9a-f-]{36}$'
-[[ $home =~ $home_re ]] || fail "owner page not reachable ($home)"
+[[ $home == "200 $BASE/l/$id" ]] || fail "library page not reachable ($home)"
 
 step "Status: database, worker, read-only originals"
-wait_for /api/status "d['database']['status']=='ok' and d['worker']['status']=='ok'" 60
-api "$BASE/api/status" | json "d['source']" | grep -q "'writable': False" || fail "photos mount is writable"
+wait_for "$L/status" "d['processing']=='ok'" 60
+cli status >"$WORK/status.txt" || true
+grep -q '✓ database' "$WORK/status.txt" || fail "database: $(cat "$WORK/status.txt")"
+grep -q 'photos folder .*read-only' "$WORK/status.txt" || fail "photos mount: $(cat "$WORK/status.txt")"
 
 step "Initial backup runs on a fresh install (D7.1)"
-wait_for /api/backups "d['state']=='ok'" 90
+for _ in $(seq 1 90); do cli backup:status | grep -q '^Backups: ok' && break; sleep 1; done
+cli backup:status | grep -q '^Backups: ok' || fail "no initial backup: $(cli backup:status)"
 ls "$WORK"/backups/photos-*.dump >/dev/null || fail "no backup file in BACKUPS_DIR"
 
-step "Back up now"
-[[ $(api -o /dev/null -w '%{http_code}' -X POST "$BASE/api/backups") == 202 ]] || fail "backup request refused"
-wait_for /api/backups "sum(r['status']=='succeeded' for r in d['runs'])>=2 and not d['running']" 90
+step "Back up now (server command)"
+cli backup:run >"$WORK/backup-run.txt" 2>&1 || fail "backup:run: $(cat "$WORK/backup-run.txt")"
+[[ $(ls "$WORK"/backups/photos-*.dump | wc -l) -ge 2 ]] || fail "backup:run wrote no new file"
 
 for f in scripts/smoke.d/*.check.sh; do [[ -e "$f" ]] && source "$f"; done
 

@@ -17,7 +17,7 @@ if [[ "${SMOKE_PERF:-}" == 1 ]]; then
     | grep -v 'env.local' || fail "benchmark targets missed"
 
   step "Browser at 100k: scrolling, triage, select all (Playwright)"
-  (cd apps/web && E2E_PERF=1 E2E_BASE_URL="$BASE" E2E_PASSWORD="smoke test password" \
+  (cd apps/web && E2E_PERF=1 E2E_BASE_URL="$BASE" E2E_STATE_FILE="$WORK/state.json" \
     E2E_OUTPUT_DIR="$WORK/e2e-perf" pnpm exec playwright test e2e/perf --reporter=list) \
     || fail "browser perf checks failed"
 fi

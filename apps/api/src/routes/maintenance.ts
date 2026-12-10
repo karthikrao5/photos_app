@@ -27,6 +27,7 @@ export const maintenanceRoutes: FastifyPluginAsyncZod<{
   app.get(
     '/missing',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['maintenance'],
         summary: 'Items whose files are no longer found, most recently missing first (D2.4)',
@@ -43,6 +44,7 @@ export const maintenanceRoutes: FastifyPluginAsyncZod<{
   app.post(
     '/missing/forget',
     {
+      config: { access: 'library:editor' },
       bodyLimit: 8 * 1024 * 1024,
       schema: {
         tags: ['maintenance'],
@@ -68,6 +70,7 @@ export const maintenanceRoutes: FastifyPluginAsyncZod<{
   app.get(
     '/duplicates',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['maintenance'],
         summary: 'Content found at more than one path (D2.5). The app never removes anything',
@@ -94,6 +97,7 @@ export const maintenanceRoutes: FastifyPluginAsyncZod<{
   app.get(
     '/duplicates/export',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['maintenance'],
         summary: 'The duplicates report as a text file: one group per block, blank line between',

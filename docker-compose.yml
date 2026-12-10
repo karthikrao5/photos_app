@@ -21,7 +21,17 @@ x-api-env: &api-env
   APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   TZ: ${TZ:-UTC}
-  SETUP_TOKEN: ${SETUP_TOKEN:-}
+  # Sign-in through your OpenID Connect provider, such as Auth0 (ADR-0011, D11.1). The API
+  # refuses to start without them; see "Sign-in" in the README.
+  OIDC_ISSUER: ${OIDC_ISSUER:-}
+  OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+  OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+  OIDC_SCOPES: ${OIDC_SCOPES:-openid profile email}
+  OIDC_SIGNUP_PARAMS: ${OIDC_SIGNUP_PARAMS:-screen_hint=signup}
+  # The address people open the app at; the provider sends them back to it.
+  PUBLIC_URL: ${PUBLIC_URL:-}
+  # Storage quota of each approved library, e.g. 200GB; empty means unlimited (D10.4).
+  DEFAULT_LIBRARY_QUOTA: ${DEFAULT_LIBRARY_QUOTA:-}
   BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 3 * * *}
   BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
   # Host path of the photos folder, used in the Empty trash file list (D4.6).

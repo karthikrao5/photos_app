@@ -1,12 +1,12 @@
-import { ErrorResponse, HealthResponse, SystemStatusResponse } from '@photos/shared';
+import { HealthResponse } from '@photos/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import type { Config } from '../config.ts';
-import { collectStatus, type SystemChecks } from '../system/checks.ts';
+import type { SystemChecks } from '../system/checks.ts';
 
+/** Probes only: deployment status is a server command (`cli status`, ADR-0012 D12.7). */
 export interface SystemRoutesOptions {
-  checks: SystemChecks;
-  config: Pick<Config, 'APP_VERSION' | 'PHOTOS_SOURCE_DIR' | 'DATA_DIR'>;
+  checks: Pick<SystemChecks, 'database'>;
+  config: { APP_VERSION: string };
 }
 
 export const systemRoutes: FastifyPluginAsyncZod<SystemRoutesOptions> = async (app, opts) => {
@@ -39,17 +39,5 @@ export const systemRoutes: FastifyPluginAsyncZod<SystemRoutesOptions> = async (a
         ? { status: 'ok' as const }
         : reply.code(503).send({ status: 'unavailable' as const });
     },
-  );
-
-  app.get(
-    '/status',
-    {
-      schema: {
-        tags: ['system'],
-        summary: 'Deployment status: database, worker, source mount and storage',
-        response: { 200: SystemStatusResponse, 401: ErrorResponse },
-      },
-    },
-    async () => collectStatus(opts.checks, opts.config),
   );
 };

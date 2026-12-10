@@ -67,7 +67,9 @@ describe('read-only guard (D2.1)', () => {
     for (const f of ['server.ts', 'worker.ts']) {
       const code = await readFile(path.join(SRC, f), 'utf8');
       for (const line of code.split('\n').filter((l) => l.includes('PHOTOS_SOURCE_DIR'))) {
-        expect(line, `${f}: ${line.trim()}`).toMatch(/createSource\(config\.PHOTOS_SOURCE_DIR\)/);
+        expect(line, `${f}: ${line.trim()}`).toMatch(
+          /createSource\(config\.PHOTOS_SOURCE_DIR\)|checks\.pathAccess\(config\.PHOTOS_SOURCE_DIR\)/,
+        );
       }
     }
   });

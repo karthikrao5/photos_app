@@ -3,7 +3,6 @@
 import { errorMessage } from '@photos/api-client';
 import type { MissingItem, MissingResponse } from '@photos/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import Link from 'next/link';
 import { useState } from 'react';
 import { useLibraryVersion, useToast } from '@/components/toasts';
 import { api } from '@/lib/browser-api';
@@ -224,7 +223,6 @@ function ForgetDialog({
   onCancel: () => void;
   onConfirm: () => Promise<void>;
 }) {
-  const lib = useLibrary();
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [backupAck, setBackupAck] = useState(!backupWarning);
@@ -263,12 +261,10 @@ function ForgetDialog({
               {lastBackupAt
                 ? `The last successful database backup was ${formatDateTime(lastBackupAt)}, more than a day ago.`
                 : 'There is no successful database backup yet.'}{' '}
-              Without a recent backup, forgotten data can&apos;t be recovered.
+              Without a recent backup, forgotten data can&apos;t be recovered: ask whoever runs this
+              server to run one first.
             </p>
             <div className="row tight">
-              <Link href={lib.href('/settings/backups')} className="button secondary">
-                Back up first
-              </Link>
               <button type="button" className="secondary" onClick={() => setBackupAck(true)}>
                 Continue without a backup
               </button>

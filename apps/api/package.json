@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch --env-file-if-exists=.env.development --env-file-if-exists=.env.local src/server.ts",
+    "dev": "tsx watch --env-file-if-exists=.env.development --env-file-if-exists=../../.env.auth0 --env-file-if-exists=.env.local src/server.ts",
     "dev:worker": "tsx watch --env-file-if-exists=.env.development --env-file-if-exists=.env.local src/worker.ts",
     "build": "tsup",
     "start": "node dist/server.js",
@@ -28,6 +28,7 @@
     "fastify-type-provider-zod": "^7.0.0",
     "fractional-indexing": "^4.0.0",
     "luxon": "^3.7.2",
+    "openid-client": "^6.9.1",
     "pg": "^8.23.1",
     "pg-boss": "^12.41.0",
     "sharp": "^0.35.6",

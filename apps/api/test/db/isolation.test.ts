@@ -3,14 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
-import { hashPassword } from '../../src/auth/password.ts';
 import { createDb } from '../../src/db/client.ts';
 import { inParallel, NoLibraryScopeError, scopedDb, withLibrary } from '../../src/db/scope.ts';
 import { createBrowseApi } from '../../src/library/browse.ts';
 import { createMetadataReader } from '../../src/library/extract.ts';
 import { createLibrariesService } from '../../src/library/libraries.ts';
-import { buildTestApp, FAST_SCRYPT, memoryOwnerStore, sessionCookie } from '../helpers.ts';
-import { OTHER_LIBRARY_ID, TEST_LIBRARY_ID } from './ids.ts';
+import { buildTestApp } from '../helpers.ts';
+import { OTHER_LIBRARY_ID, TEST_ACCOUNT_ID, TEST_LIBRARY_ID } from './ids.ts';
 import { libraryFixture } from './library-fixture.ts';
 
 /**
@@ -24,8 +23,14 @@ const metadata = createMetadataReader(2);
 const inA = <T>(fn: () => Promise<T>) => withLibrary(app.pool, TEST_LIBRARY_ID, null, fn);
 const inB = <T>(fn: () => Promise<T>) => withLibrary(app.pool, OTHER_LIBRARY_ID, null, fn);
 
-/** Tables that belong to the installation, not to one library. */
-const INSTALLATION_TABLES = ['app_meta', 'backup_runs', 'libraries', 'owner', 'sessions'];
+/**
+ * Tables that belong to the installation, not to one library: no row-level security, and the
+ * app never puts library contents in them. `server_actions` holds a library id but the app
+ * role can only insert into it (D11.2).
+ */
+const INSTALLATION_TABLES = ['app_meta', 'backup_runs', 'identities', 'server_actions', 'sessions'];
+/** Account data, with policies of their own (migration accounts): see test/db/accounts.test.ts. */
+const ACCOUNT_TABLES = ['accounts', 'libraries', 'memberships'];
 
 const a = libraryFixture(lib, metadata);
 const b = libraryFixture(lib, metadata);
@@ -60,7 +65,7 @@ const countItems = async () =>
   (await lib.execute<{ n: number }>(sql`select count(*)::int as n from items`)).rows[0]!.n;
 
 describe('row-level security catalog', () => {
-  it('protects every table with a library_id, and every other table is an installation table', async () => {
+  it('protects every table with a library_id; the rest are account data or installation tables', async () => {
     const rows = await owner.db.execute<{
       table: string;
       rls: boolean;
@@ -77,11 +82,13 @@ describe('row-level security catalog', () => {
       from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind = 'r'`);
     const unprotected = rows.rows
-      .filter((r) => !INSTALLATION_TABLES.includes(r.table))
+      .filter((r) => !INSTALLATION_TABLES.includes(r.table) && !ACCOUNT_TABLES.includes(r.table))
       .filter((r) => !r.has_library || !r.rls || r.policies !== 1)
       .map((r) => r.table);
     expect(unprotected).toEqual([]);
-    expect(rows.rows.map((r) => r.table)).toEqual(expect.arrayContaining(INSTALLATION_TABLES));
+    const byName = new Map(rows.rows.map((r) => [r.table, r]));
+    for (const t of ACCOUNT_TABLES) expect(byName.get(t)?.rls, t).toBe(true);
+    for (const t of INSTALLATION_TABLES) expect(byName.get(t)?.rls, t).toBe(false);
   });
 
   it('connects the app as a role that cannot bypass row-level security', async () => {
@@ -180,19 +187,13 @@ describe('library scope', () => {
 describe('library routes', () => {
   it('serve only the library in the URL; other ids are not found', async () => {
     const browse = createBrowseApi(lib, a.source(), () => a.dataDir);
-    const passwordOwner = memoryOwnerStore(await hashPassword('pw-for-tests-1', FAST_SCRYPT));
-    const { app: server } = await buildTestApp({
-      owner: passwordOwner,
+    // Real role checks in each library's scope, for the seeded admin of both libraries.
+    const { app: server, signInAs } = await buildTestApp({
       browse,
-      inLibrary: (id, fn) => withLibrary(app.pool, id, null, fn),
-      libraries: createLibrariesService(app.db),
+      inLibrary: (id, accountId, fn) => withLibrary(app.pool, id, accountId, fn),
+      libraries: createLibrariesService(lib),
     });
-    const login = await server.inject({
-      method: 'POST',
-      url: '/api/auth/password/login',
-      payload: { password: 'pw-for-tests-1' },
-    });
-    const cookie = sessionCookie(login);
+    const { cookie } = await signInAs('admin', { accountId: TEST_ACCOUNT_ID });
     const get = (url: string) => server.inject({ url, headers: { cookie } });
     const [bItem] = (await inB(() => lib.execute<{ id: string }>(sql`select id from items`))).rows;
 
@@ -214,8 +215,17 @@ describe('library routes', () => {
       sql`insert into libraries (id, name) values (${pending}, 'Pending') on conflict do nothing`,
     );
     expect((await get(`/api/libraries/${pending}/counts`)).statusCode).toBe(404);
-    const listed = (await get('/api/libraries')).json().libraries.map((l: { id: string }) => l.id);
-    expect(listed).toEqual(expect.arrayContaining([TEST_LIBRARY_ID, OTHER_LIBRARY_ID]));
-    expect(listed).not.toContain(pending);
+
+    // Not a member: 404, like a library that doesn't exist.
+    await owner.db.execute(
+      sql`delete from memberships where library_id = ${OTHER_LIBRARY_ID} and account_id = ${TEST_ACCOUNT_ID}`,
+    );
+    try {
+      expect((await get(`/api/libraries/${OTHER_LIBRARY_ID}/counts`)).statusCode).toBe(404);
+    } finally {
+      await owner.db.execute(
+        sql`insert into memberships (library_id, account_id, role) values (${OTHER_LIBRARY_ID}, ${TEST_ACCOUNT_ID}, 'admin')`,
+      );
+    }
   });
 });

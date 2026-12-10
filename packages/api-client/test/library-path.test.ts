@@ -25,13 +25,13 @@ describe('library routes (plan M1)', () => {
     };
     const api = createApiClient('http://x', { fetch: fetch as never, libraryId: () => LIB });
     await api.POST('/api/albums', { body: { title: 'T' } as never });
-    await api.GET('/api/auth/session');
+    await api.GET('/api/me');
     expect(seen[0]).toEqual({
       url: `http://x/api/libraries/${LIB}/albums`,
       method: 'POST',
       body: JSON.stringify({ title: 'T' }),
       type: 'application/json',
     });
-    expect(seen[1]!.url).toBe('http://x/api/auth/session');
+    expect(seen[1]!.url).toBe('http://x/api/me');
   });
 });

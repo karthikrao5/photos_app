@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { stat } from 'node:fs/promises';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { BrowseApi } from '../library/browse.ts';
@@ -11,6 +12,7 @@ const PLACEHOLDER = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 3"><rect width="4" height="3" fill="#8884"/></svg>',
 );
 const MIME = { jpeg: 'image/jpeg', png: 'image/png' } as const;
+const ORIGINAL_MIME = { ...MIME, heic: 'image/heic' } as const;
 const HASH = /^[0-9a-f]{64}$/;
 
 function parseRange(
@@ -47,7 +49,8 @@ async function sendFile(
     .header('ETag', opts.etag)
     .header('Cache-Control', opts.cache)
     .header('Accept-Ranges', 'bytes');
-  reply.header('Content-Disposition', 'inline').header('X-Content-Type-Options', 'nosniff');
+  if (!reply.hasHeader('Content-Disposition')) reply.header('Content-Disposition', 'inline');
+  reply.header('X-Content-Type-Options', 'nosniff');
   if (req.headers['if-none-match'] === opts.etag) return reply.code(304).send();
   const range = parseRange(req.headers.range, opts.size);
   if (range === 'invalid')
@@ -67,7 +70,7 @@ async function sendFile(
 export const mediaRoutes: FastifyPluginAsync<{ browse: BrowseApi }> = async (app, { browse }) => {
   app.get<{ Params: { hash: string; kind: string } }>(
     '/media/h/:hash/:kind',
-    { schema: { hide: true } },
+    { config: { access: 'library:viewer' }, schema: { hide: true } },
     async (req, reply) => {
       const { hash, kind } = req.params;
       if (!HASH.test(hash) || (kind !== 'thumb' && kind !== 'preview')) {
@@ -93,9 +96,9 @@ export const mediaRoutes: FastifyPluginAsync<{ browse: BrowseApi }> = async (app
     },
   );
 
-  app.get<{ Params: { id: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { download?: string } }>(
     '/media/items/:id/original',
-    { schema: { hide: true } },
+    { config: { access: 'library:viewer' }, schema: { hide: true } },
     async (req, reply) => {
       const o = await browse.original(req.params.id);
       if (!o.ok) {
@@ -107,6 +110,18 @@ export const mediaRoutes: FastifyPluginAsync<{ browse: BrowseApi }> = async (app
             'The photos folder is unavailable, so the original can’t be shown. Previews still work.',
         }[o.reason];
         return reply.code(status).send({ error: o.reason, message });
+      }
+      // Download (ADR-0013, D13.1): every member gets the original as stored, with its
+      // embedded metadata. Viewing a HEIC shows a JPEG rendering instead.
+      if (req.query.download !== undefined) {
+        reply.header('Content-Disposition', contentDisposition(path.posix.basename(o.rel)));
+        return sendFile(req, reply, {
+          size: o.size,
+          mime: ORIGINAL_MIME[o.format],
+          etag: `"${o.hash}"`,
+          cache: 'private, max-age=86400',
+          open: (r) => browse.openOriginal(o.rel, r),
+        });
       }
       if (o.format === 'heic') {
         const full = await browse.fullJpeg(o.hash, { path: o.rel, format: o.format });
@@ -129,3 +144,9 @@ export const mediaRoutes: FastifyPluginAsync<{ browse: BrowseApi }> = async (app
     },
   );
 };
+
+/** `attachment` with an ASCII fallback and the exact name in RFC 5987 form. */
+export function contentDisposition(name: string): string {
+  const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, '_');
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}

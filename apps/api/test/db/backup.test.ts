@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { TEST_ACCOUNT_ID } from './ids.ts';
 import { sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
@@ -35,7 +36,7 @@ const { db, pool } = createDb(DATABASE_URL);
 let backupDir: string;
 
 beforeEach(async () => {
-  await db.execute(sql`truncate owner, sessions, app_meta, backup_runs, derivatives`);
+  await db.execute(sql`truncate sessions, app_meta, backup_runs, derivatives`);
   backupDir = await mkdtemp(path.join(os.tmpdir(), 'photos-backups-'));
 });
 afterAll(async () => {
@@ -60,9 +61,11 @@ async function fingerprint(target: typeof db, table: string) {
 
 describe('backup and restore (Postgres)', () => {
   it('writes a checksummed dump that restores onto a fresh database (D7.1)', async () => {
-    await db.execute(sql`insert into owner (id, password_hash) values (1, 'scrypt$hash')`);
     await db.execute(
-      sql`insert into sessions (token_hash, kind, expires_at) values ('abc', 'owner', now() + interval '1 day')`,
+      sql`insert into identities (issuer, subject, account_id) values ('https://idp.test/', 'backup-test', ${TEST_ACCOUNT_ID}) on conflict do nothing`,
+    );
+    await db.execute(
+      sql`insert into sessions (token_hash, kind, account_id, expires_at) values ('abc', 'account', ${TEST_ACCOUNT_ID}, now() + interval '1 day')`,
     );
     await db.execute(sql`insert into app_meta (key, value) values ('k', '{"v": 1}')`);
     // A generated image's record: its file lives in /data, outside the backup (D7.2).
@@ -99,7 +102,7 @@ describe('backup and restore (Postgres)', () => {
         migrationsFolder: path.resolve(import.meta.dirname, '../../drizzle'),
       });
 
-      for (const table of ['owner', 'sessions', 'app_meta']) {
+      for (const table of ['accounts', 'identities', 'memberships', 'sessions', 'app_meta']) {
         expect(await fingerprint(restored.db, table), table).toEqual(await fingerprint(db, table));
       }
       expect(await isLibraryEmpty(restored.db)).toBe(false);

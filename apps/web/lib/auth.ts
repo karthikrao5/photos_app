@@ -1,27 +1,30 @@
 import 'server-only';
+import type { MeResponse } from '@photos/shared';
 import { redirect } from 'next/navigation';
 import { serverApi } from './api';
 
-/** The owner session, or a redirect to sign-in. The API is the authority (ADR-0009). */
-export async function requireOwner(returnTo = '/') {
-  const { data, response } = await (
-    await serverApi()
-  ).GET('/api/auth/session', { cache: 'no-store' });
+/**
+ * The signed-in account and its libraries, or a redirect to sign-in. The API is the authority
+ * (ADR-0011): pages only use this to decide what to show.
+ */
+export async function requireAccount(returnTo = '/'): Promise<MeResponse> {
+  const { data, response } = await (await serverApi()).GET('/api/me', { cache: 'no-store' });
   if (response.status === 401 || !data) {
-    redirect(`/login?next=${encodeURIComponent(returnTo)}`);
+    redirect(`/signin?next=${encodeURIComponent(returnTo)}`);
   }
   return data;
 }
 
-export async function getAuthConfig() {
-  const { data, error } = await (await serverApi()).GET('/api/auth/config', { cache: 'no-store' });
-  if (error || !data) throw new Error('The API is not reachable.');
-  return data;
+/** The signed-in account, or null; for pages anyone can open. */
+export async function currentAccount(): Promise<MeResponse | null> {
+  const { data } = await (await serverApi()).GET('/api/me', { cache: 'no-store' });
+  return data ?? null;
 }
 
-export async function hasOwnerSession(): Promise<boolean> {
-  const { response } = await (await serverApi()).GET('/api/auth/session', { cache: 'no-store' });
-  return response.ok;
+/** The library `/` opens: the last one used, else the first; null means none yet. */
+export function homeLibrary(me: MeResponse): string | null {
+  const last = me.lastLibraryId && me.libraries.find((l) => l.id === me.lastLibraryId);
+  return last ? last.id : (me.libraries[0]?.id ?? null);
 }
 
 /** Only same-site relative paths, so ?next= can't be used as an open redirect. */

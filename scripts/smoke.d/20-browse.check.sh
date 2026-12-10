@@ -16,7 +16,7 @@ ct=$(api -o "$WORK/original" -w '%{content_type} %{http_code}' "$BASE$L/media/it
 
 step "Browser: timeline, viewer, curation, triage, bulk edits, Trash, albums, folders, search, missing, duplicates (Playwright)"
 if (cd apps/web && pnpm exec playwright --version >/dev/null 2>&1); then
-  (cd apps/web && E2E_BASE_URL="$BASE" E2E_PASSWORD="smoke test password" E2E_OUTPUT_DIR="$WORK/e2e" \
+  (cd apps/web && E2E_BASE_URL="$BASE" E2E_STATE_FILE="$WORK/state.json" E2E_CLI="${DC[*]} exec -T api node dist/cli.js" E2E_OUTPUT_DIR="$WORK/e2e" \
     pnpm exec playwright test --reporter=line) || fail "e2e tests failed (rerun with SMOKE_KEEP=1 to keep traces in $WORK/e2e)"
 else
   echo "  (skipped: Playwright not installed; run 'pnpm --filter @photos/web exec playwright install chromium-headless-shell')"

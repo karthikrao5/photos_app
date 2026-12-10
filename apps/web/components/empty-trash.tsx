@@ -1,5 +1,7 @@
 'use client';
 
+import { useCan } from '@/lib/role';
+
 import { useState } from 'react';
 import { useLibraryVersion, useToast } from './toasts';
 import { useLibrary } from '@/lib/use-library';
@@ -8,7 +10,7 @@ import { useLibrary } from '@/lib/use-library';
  * Empty trash (D4.6): the app never deletes originals. It downloads the list of files to
  * delete with other tools and marks those photos as waiting for deletion.
  */
-export function EmptyTrashButton({ disabled }: { disabled: boolean }) {
+function EmptyTrashButtonInner({ disabled }: { disabled: boolean }) {
   const [confirming, setConfirming] = useState(false);
   const toast = useToast();
   const lib = useLibrary();
@@ -57,4 +59,9 @@ export function EmptyTrashButton({ disabled }: { disabled: boolean }) {
       Empty trash…
     </button>
   );
+}
+
+/** Only for editors and up (ADR-0013, D13.1): other roles don't see it. */
+export function EmptyTrashButton(props: React.ComponentProps<typeof EmptyTrashButtonInner>) {
+  return useCan('editor') ? <EmptyTrashButtonInner {...props} /> : null;
 }

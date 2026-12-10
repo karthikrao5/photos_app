@@ -1,13 +1,12 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
-import { hashPassword } from '../../src/auth/password.ts';
 import { createDb } from '../../src/db/client.ts';
 import { files, items } from '../../src/db/schema.ts';
 import { createBrowseApi } from '../../src/library/browse.ts';
 import { createCurationApi } from '../../src/library/curation.ts';
 import { createMetadataReader } from '../../src/library/extract.ts';
 import { visibleItems } from '../../src/library/visibility.ts';
-import { buildTestApp, FAST_SCRYPT, memoryOwnerStore, sessionCookie } from '../helpers.ts';
+import { buildTestApp } from '../helpers.ts';
 import { libraryFixture } from './library-fixture.ts';
 
 const { db, pool } = createDb(inject('testDatabaseUrl'));
@@ -26,19 +25,12 @@ beforeEach(async () => {
 afterEach(() => lib.teardown());
 
 async function app(photosDirHost?: string) {
-  const owner = memoryOwnerStore(await hashPassword('correct horse battery', FAST_SCRYPT));
-  const { app } = await buildTestApp({
-    owner,
+  const { app, signInAs } = await buildTestApp({
     browse: createBrowseApi(db, lib.source(), () => lib.dataDir),
     curation,
     photosDirHost,
   });
-  const login = await app.inject({
-    method: 'POST',
-    url: '/api/auth/password/login',
-    payload: { password: 'correct horse battery' },
-  });
-  const cookie = sessionCookie(login);
+  const { cookie } = await signInAs('editor');
   const get = async (url: string) => (await app.inject({ url, headers: { cookie } })).json();
   const post = (url: string, payload?: object) =>
     app.inject({

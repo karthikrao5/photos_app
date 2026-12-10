@@ -39,7 +39,7 @@ await boss.work(Queues.heartbeat, async () => {
 await boss.schedule(Queues.heartbeat, '* * * * *');
 await boss.send(Queues.heartbeat, {});
 
-// Expired owner/viewer sessions.
+// Expired account and viewer sessions.
 const sessions = createSessionStore(db);
 await boss.work(Queues.purgeSessions, async () => {
   const n = await sessions.purgeExpired();

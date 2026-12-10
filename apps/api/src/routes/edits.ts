@@ -49,6 +49,7 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
   app.patch(
     '/items/:id',
     {
+      config: { access: 'library:editor' },
       schema: {
         tags: ['edits'],
         summary: 'Edit one item; the change is one operation in the history',
@@ -69,6 +70,7 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
   app.post(
     '/edits',
     {
+      config: { access: 'library:editor' },
       bodyLimit: 8 * 1024 * 1024,
       schema: {
         tags: ['edits'],
@@ -90,6 +92,7 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
   app.post(
     '/edits/:id/undo',
     {
+      config: { access: 'library:editor' },
       schema: {
         tags: ['edits'],
         summary: 'Undo an operation; refused if a later change touched the same values',
@@ -109,6 +112,7 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
   app.get(
     '/edits/recent',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['edits'],
         summary: 'Recent operations, newest first',
@@ -122,6 +126,7 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
   app.get(
     '/items/:id/history',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['edits'],
         summary: "An item's edit history, newest first",
@@ -136,6 +141,7 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
     app.get(
       `/${kind}`,
       {
+        config: { access: 'library:viewer' },
         schema: {
           tags: ['edits'],
           summary: `Autocomplete ${kind}, most used first`,
@@ -154,6 +160,7 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
   app.get(
     '/search/suggest',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['search'],
         summary: 'Autocomplete values for tag:, person: and album: filters (D5.4)',
@@ -173,6 +180,7 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
   app.get(
     '/settings',
     {
+      config: { access: 'library:viewer' },
       schema: {
         tags: ['settings'],
         summary: 'Library settings',
@@ -185,6 +193,7 @@ export const editRoutes: FastifyPluginAsyncZod<{ curation: CurationApi }> = asyn
   app.patch(
     '/settings',
     {
+      config: { access: 'library:admin' },
       schema: {
         tags: ['settings'],
         summary: 'Change library settings (default time zone, hemisphere for seasons)',

@@ -1,39 +1,206 @@
 import path from 'node:path';
-import { createOwnerStore } from './auth/owner.ts';
-import { createSessionStore } from './auth/sessions.ts';
-import { forgetGeneratedImages, isLibraryEmpty, restoreBackup } from './backups/service.ts';
-import { adminDatabaseUrl, type Config, loadConfig } from './config.ts';
+import { PgBoss } from 'pg-boss';
+import {
+  approveLibrary,
+  CommandError,
+  declineLibrary,
+  findAccount,
+  listActions,
+  relinkAccount,
+  setAccountDisabled,
+  setQuota,
+} from './admin/commands.ts';
+import { backupHealth } from './backups/health.ts';
+import {
+  forgetGeneratedImages,
+  isLibraryEmpty,
+  listRuns,
+  restoreBackup,
+} from './backups/service.ts';
+import { adminDatabaseUrl, type Config, loadConfig, parseSize } from './config.ts';
 import { createDb, type Db } from './db/client.ts';
 import { runMigrations } from './db/migrations.ts';
+import { Queues } from './jobs/queues.ts';
+import { collectStatus, createSystemChecks } from './system/checks.ts';
 
-// Server-side admin commands. Run inside a container, e.g.
-//   docker compose exec api node dist/cli.js reset-owner-password
+// Server commands (ADR-0011, D11.2), for whoever runs the server. Run inside a container, e.g.
+//   docker compose exec api node dist/cli.js actions
 interface Command {
   usage: string;
   help: string;
   run(ctx: { db: Db; config: Config; args: string[] }): Promise<void>;
 }
 
+const flag = (args: string[], name: string) => args.includes(`--${name}`);
+const option = (args: string[], name: string) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : undefined;
+};
+const positional = (args: string[]) => {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i]!.startsWith('--')) {
+      if (['issuer', 'subject'].includes(args[i]!.slice(2))) i++;
+      continue;
+    }
+    out.push(args[i]!);
+  }
+  return out;
+};
+const need = (value: string | undefined, usage: string) => {
+  if (!value) throw new CommandError(`Usage: ${usage}`);
+  return value;
+};
+
+const ago = (d: Date) => {
+  const m = Math.round((Date.now() - d.getTime()) / 60_000);
+  if (m < 60) return `${m}m ago`;
+  if (m < 48 * 60) return `${Math.round(m / 60)}h ago`;
+  return `${Math.round(m / 1440)}d ago`;
+};
+const size = (bytes: number | null) =>
+  bytes === null ? 'unlimited' : `${(bytes / 1e9).toFixed(bytes < 1e10 ? 1 : 0)} GB`;
+
 const commands: Record<string, Command> = {
-  'reset-owner-password': {
-    usage: 'reset-owner-password',
-    help: 'Clear the owner password and sign out every device; the next visit shows first-run setup (ADR-0009, D9.1).',
-    async run({ db }) {
-      await createOwnerStore(db).clearPassword();
-      await createSessionStore(db).revokeAllOwner();
-      console.log('Owner password cleared and all owner sessions signed out.');
-      console.log('Open the app to create a new password.');
+  actions: {
+    usage: 'actions [--all]',
+    help: 'Server actions waiting on you, oldest first: library approvals and backup problems. --all adds resolved ones.',
+    async run({ db, args }) {
+      const rows = await listActions(db, { all: flag(args, 'all') });
+      if (!rows.length) {
+        console.log(flag(args, 'all') ? 'No server actions.' : 'No open server actions.');
+        return;
+      }
+      for (const r of rows) {
+        const resolved = r.resolvedAt ? `, ${r.resolvedBy} ${ago(r.resolvedAt)}` : '';
+        console.log(`${r.kind}  ${r.status}${resolved}  ${ago(r.createdAt)}`);
+        console.log(`  ${r.summary}`);
+        if (r.libraryId) console.log(`  library ${r.libraryId}`);
+      }
     },
   },
-  'restore-backup': {
-    usage: 'restore-backup <file> [--force]',
-    help: 'Restore a backup over this database, then apply migrations (ADR-0007, D7.1). Refuses if the library already has data, unless --force. See docs/operations/restore.md.',
+  'libraries:approve': {
+    usage: 'libraries:approve <library-id>',
+    help: 'Approve a pending library: its creator becomes its admin and it gets DEFAULT_LIBRARY_QUOTA (ADR-0010, D10.3).',
     async run({ db, config, args }) {
-      const file = args.find((a) => !a.startsWith('--'));
-      if (!file) throw new Error('Usage: restore-backup <file> [--force]');
-      const force = args.includes('--force');
-      if (!force && !(await isLibraryEmpty(db))) {
-        throw new Error(
+      const id = need(positional(args)[0], this.usage);
+      const r = await approveLibrary(db, id, config.DEFAULT_LIBRARY_QUOTA);
+      console.log(
+        `Approved "${r.name}"; ${r.adminEmail ?? 'its creator'} is its admin. Quota: ${size(config.DEFAULT_LIBRARY_QUOTA)}.`,
+      );
+    },
+  },
+  'libraries:decline': {
+    usage: 'libraries:decline <library-id>',
+    help: 'Decline a pending library: it is removed, and its creator can ask again.',
+    async run({ db, args }) {
+      const id = need(positional(args)[0], this.usage);
+      const r = await declineLibrary(db, id);
+      console.log(
+        `Declined and removed "${r.name}" (asked for by ${r.creatorEmail ?? 'unknown'}).`,
+      );
+    },
+  },
+  'libraries:quota': {
+    usage: 'libraries:quota <library-id> <size|unlimited>',
+    help: "Change a library's storage quota, e.g. 500GB or unlimited (ADR-0010, D10.4).",
+    async run({ db, args }) {
+      const [id, value] = positional(args);
+      need(id && value, this.usage);
+      const bytes = value === 'unlimited' ? null : parseSize(value!);
+      if (bytes === null && value !== 'unlimited') {
+        throw new CommandError(`Not a size: ${value}. Use e.g. 500GB, 2TB or unlimited.`);
+      }
+      const r = await setQuota(db, id!, bytes);
+      console.log(`"${r.name}": quota ${size(bytes)}, ${size(r.usedBytes)} used.`);
+    },
+  },
+  'accounts:disable': {
+    usage: 'accounts:disable <email|account-id>',
+    help: 'Disable an account: it is signed out everywhere and can no longer sign in.',
+    async run({ db, args }) {
+      const a = await findAccount(db, need(positional(args)[0], this.usage));
+      await setAccountDisabled(db, a.id, true);
+      console.log(`Disabled ${a.email} (${a.id}) and ended its sessions.`);
+    },
+  },
+  'accounts:enable': {
+    usage: 'accounts:enable <email|account-id>',
+    help: 'Re-enable a disabled account.',
+    async run({ db, args }) {
+      const a = await findAccount(db, need(positional(args)[0], this.usage));
+      await setAccountDisabled(db, a.id, false);
+      console.log(`Enabled ${a.email} (${a.id}).`);
+    },
+  },
+  'accounts:relink': {
+    usage: 'accounts:relink <email|account-id> --issuer <url> --subject <sub>',
+    help: "Tie an account to a new identity at the provider (a replaced provider, or a lost identity). The provider's user id is the subject.",
+    async run({ db, args }) {
+      const issuer = need(option(args, 'issuer'), this.usage);
+      const subject = need(option(args, 'subject'), this.usage);
+      const a = await findAccount(db, need(positional(args)[0], this.usage));
+      await relinkAccount(db, a.id, issuer, subject);
+      console.log(`${a.email} now signs in as ${subject} at ${issuer}.`);
+    },
+  },
+  'backup:run': {
+    usage: 'backup:run',
+    help: 'Back up the database now (ADR-0012, D12.7); the worker runs it. Waits for the result.',
+    async run({ db, config }) {
+      const since = new Date();
+      const boss = new PgBoss({
+        connectionString: config.DATABASE_URL,
+        schema: 'pgboss',
+        createSchema: false,
+        supervise: false,
+        schedule: false,
+      });
+      await boss.start();
+      try {
+        await boss.send(Queues.backup, { trigger: 'manual' });
+      } finally {
+        await boss.stop({ graceful: false });
+      }
+      console.log('Backup queued; waiting for the worker …');
+      for (let i = 0; i < 30 * 60; i++) {
+        const run = (await listRuns(db, 5)).find(
+          (r) => r.trigger === 'manual' && r.startedAt >= since && r.status !== 'running',
+        );
+        if (run?.status === 'succeeded') {
+          console.log(`Backup ${run.fileName} written (${run.sizeBytes} bytes).`);
+          return;
+        }
+        if (run?.status === 'failed') throw new CommandError(`Backup failed: ${run.error}`);
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      throw new CommandError('No result after 30 minutes. Is the worker running? See `status`.');
+    },
+  },
+  'backup:status': {
+    usage: 'backup:status',
+    help: 'Backup health and recent runs.',
+    async run({ db, config }) {
+      const runs = await listRuns(db, 10);
+      const h = backupHealth(runs);
+      console.log(
+        `Backups: ${h.state}${h.lastSuccessAt ? `, last success ${ago(h.lastSuccessAt)}` : ''}. Schedule ${config.BACKUP_SCHEDULE} (${config.TZ}), kept ${config.BACKUP_RETENTION_DAYS} days.`,
+      );
+      for (const r of runs) {
+        const detail = r.status === 'failed' ? r.error : r.fileName;
+        console.log(
+          `  ${r.startedAt.toISOString()}  ${r.trigger.padEnd(9)} ${r.status.padEnd(9)} ${detail ?? ''}`,
+        );
+      }
+    },
+  },
+  restore: {
+    usage: 'restore <file> [--force]',
+    help: 'Restore a backup over this database, then apply migrations (ADR-0007, D7.1). Refuses if libraries already hold data, unless --force. See docs/operations/restore.md.',
+    async run({ db, config, args }) {
+      const file = need(positional(args)[0], this.usage);
+      if (!flag(args, 'force') && !(await isLibraryEmpty(db))) {
+        throw new CommandError(
           'This database already holds library data. Restoring would replace it.\n' +
             'Re-run with --force if that is what you want.',
         );
@@ -44,6 +211,41 @@ const commands: Record<string, Command> = {
       await forgetGeneratedImages(db);
       console.log(
         'Restore complete. Start the api and worker; thumbnails regenerate on the next scan.',
+      );
+    },
+  },
+  status: {
+    usage: 'status',
+    help: 'Deployment status: database, worker, photos folder, generated files and backups.',
+    async run({ db, config }) {
+      const s = await collectStatus(createSystemChecks(db), config);
+      const line = (name: string, status: string, detail: string) =>
+        console.log(
+          `${status === 'ok' ? '✓' : status === 'degraded' ? '!' : '✗'} ${name.padEnd(14)} ${detail}`,
+        );
+      console.log(`Photos ${s.version}: ${s.status}`);
+      line('database', s.database.status, s.database.error ?? `${s.database.latencyMs} ms`);
+      line(
+        'worker',
+        s.worker.status,
+        s.worker.lastHeartbeatAt
+          ? `last heartbeat ${ago(new Date(s.worker.lastHeartbeatAt))}`
+          : 'never seen',
+      );
+      line(
+        'photos folder',
+        s.source.status,
+        `${s.source.path}: ${s.source.readable ? 'readable' : 'not readable'}${s.source.writable ? ', WRITABLE (should be read-only)' : ', read-only'}`,
+      );
+      line(
+        'generated',
+        s.storage.status,
+        `${s.storage.path}: ${s.storage.writable ? 'writable' : 'not writable'}`,
+      );
+      line(
+        'backups',
+        s.backup.status,
+        `${s.backup.state}${s.backup.lastSuccessAt ? `, last success ${ago(new Date(s.backup.lastSuccessAt))}` : ''}`,
       );
     },
   },

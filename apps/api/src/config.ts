@@ -33,8 +33,46 @@ const Env = z.object({
     .transform((v) => (v ? v : undefined)),
   /** App-owned storage for generated data (thumbnails, previews, caches). Disposable (ADR-0007, D7.2). */
   DATA_DIR: z.string().min(1).default('/data'),
-  /** How the owner signs in (ADR-0009). 'oidc' will be added for external identity providers. */
-  AUTH_METHOD: z.enum(['password']).default('password'),
+  /**
+   * The identity provider every account signs in through (ADR-0011, D11.1): any OpenID Connect
+   * provider. Required by the API; the worker, migrate step and server commands don't use it.
+   */
+  OIDC_ISSUER: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  OIDC_CLIENT_ID: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  OIDC_CLIENT_SECRET: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  OIDC_SCOPES: z.string().default('openid profile email'),
+  /** Added to the provider's sign-in URL for "Create account" (Auth0: screen_hint=signup). */
+  OIDC_SIGNUP_PARAMS: z.string().default('screen_hint=signup'),
+  /**
+   * The address browsers use, e.g. https://photos.example.com. The provider sends people back
+   * to `${PUBLIC_URL}/api/auth/callback`. Required by the API.
+   */
+  PUBLIC_URL: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v.replace(/\/+$/, '') : undefined)),
+  /** A new library's quota when approved (ADR-0010, D10.4): e.g. 200GB. Empty means unlimited. */
+  DEFAULT_LIBRARY_QUOTA: z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (!v) return null;
+      const bytes = parseSize(v);
+      if (bytes === null) {
+        ctx.addIssue({ code: 'custom', message: 'expected a size such as 200GB, or empty' });
+        return z.NEVER;
+      }
+      return bytes;
+    }),
   /**
    * Share invites and viewer pages (ADR-0009 D9.3–D9.5, Proposed). Off by default: while off,
    * /s pages and /api/public routes return 404.
@@ -45,11 +83,6 @@ const Env = z.object({
    * secure cookies). Defaults to private networks, where Caddy / an Ingress controller run.
    */
   TRUST_PROXY: z.string().default('loopback,linklocal,uniquelocal'),
-  /** When set, first-run setup requires this token (closes the window before a password exists). */
-  SETUP_TOKEN: z
-    .string()
-    .optional()
-    .transform((v) => (v ? v : undefined)),
   /** Backups (ADR-0007, D7.1): a folder separate from the database's own storage. */
   BACKUP_DIR: z.string().min(1).default('/backups'),
   BACKUP_SCHEDULE: z.string().min(1).default('0 3 * * *'),
@@ -63,6 +96,45 @@ const Env = z.object({
 });
 
 export type Config = z.infer<typeof Env>;
+
+const UNITS: Record<string, number> = {
+  B: 1,
+  KB: 1e3,
+  MB: 1e6,
+  GB: 1e9,
+  TB: 1e12,
+  KIB: 2 ** 10,
+  MIB: 2 ** 20,
+  GIB: 2 ** 30,
+  TIB: 2 ** 40,
+};
+
+/** `200GB`, `1.5 TB`, `512MiB` or a number of bytes → bytes; null if it isn't a size. */
+export function parseSize(value: string): number | null {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*([a-z]*)\s*$/i.exec(value);
+  if (!m) return null;
+  const unit = UNITS[(m[2] || 'B').toUpperCase()];
+  if (!unit) return null;
+  return Math.round(Number(m[1]) * unit);
+}
+
+/** The sign-in settings, for the process that serves sign-in (the API). */
+export function signInSettings(config: Config) {
+  const missing = (
+    ['OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'PUBLIC_URL'] as const
+  ).filter((k) => !config[k]);
+  if (missing.length) {
+    throw new Error(
+      `Sign-in isn't configured: set ${missing.join(', ')} (see the README, "Sign-in").`,
+    );
+  }
+  return {
+    issuer: config.OIDC_ISSUER!,
+    clientId: config.OIDC_CLIENT_ID!,
+    clientSecret: config.OIDC_CLIENT_SECRET!,
+    publicUrl: config.PUBLIC_URL!,
+  };
+}
 
 /** The owner connection, for the processes that need it. */
 export function adminDatabaseUrl(config: Pick<Config, 'DATABASE_ADMIN_URL'>): string {

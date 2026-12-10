@@ -1,58 +1,49 @@
 import { z } from 'zod';
 
-export const MIN_PASSWORD_LENGTH = 12;
-
 export const ErrorResponse = z.object({
   error: z.string(),
   message: z.string(),
 });
 export type ErrorResponse = z.infer<typeof ErrorResponse>;
 
-/**
- * How the owner signs in (ADR-0009). The login page renders from this, so adding an external
- * identity provider changes the response, not the page's routing.
- */
-export const LoginMethod = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('password') }),
-  z.object({ type: z.literal('redirect'), label: z.string(), startUrl: z.string() }),
-]);
-export type LoginMethod = z.infer<typeof LoginMethod>;
-
-export const AuthConfigResponse = z.object({
-  /** True until the owner has created a password on first run (D9.1). */
-  setupRequired: z.boolean(),
-  /** First-run setup needs the server's SETUP_TOKEN (shown in the deployment config). */
-  setupTokenRequired: z.boolean(),
-  method: LoginMethod,
-});
-export type AuthConfigResponse = z.infer<typeof AuthConfigResponse>;
-
-export const SessionResponse = z.object({
-  kind: z.literal('owner'),
-  createdAt: z.iso.datetime(),
-  expiresAt: z.iso.datetime(),
-});
-export type SessionResponse = z.infer<typeof SessionResponse>;
-
-const NewPassword = z
-  .string()
-  .min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`)
-  .max(1024);
-
-export const SetupRequest = z.object({
-  password: NewPassword,
-  token: z.string().max(1024).optional(),
-});
-export type SetupRequest = z.infer<typeof SetupRequest>;
-
-export const PasswordLoginRequest = z.object({ password: z.string().min(1).max(1024) });
-export type PasswordLoginRequest = z.infer<typeof PasswordLoginRequest>;
-
-export const ChangePasswordRequest = z.object({
-  currentPassword: z.string().min(1).max(1024),
-  newPassword: NewPassword,
-});
-export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequest>;
-
 export const OkResponse = z.object({ ok: z.literal(true) });
 export type OkResponse = z.infer<typeof OkResponse>;
+
+/** Roles in a library, lowest first (ADR-0013, D13.1). */
+export const MemberRole = z.enum(['viewer', 'editor', 'admin']);
+export type MemberRole = z.infer<typeof MemberRole>;
+
+/** Sign-out ends the app session; the browser then visits the provider's logout page. */
+export const SignOutResponse = z.object({ ok: z.literal(true), redirectTo: z.string() });
+export type SignOutResponse = z.infer<typeof SignOutResponse>;
+
+export const LibraryMembership = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  role: MemberRole,
+});
+export type LibraryMembership = z.infer<typeof LibraryMembership>;
+
+export const PendingLibrary = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  createdAt: z.iso.datetime(),
+});
+export type PendingLibrary = z.infer<typeof PendingLibrary>;
+
+/** The signed-in account and where it can go (ADR-0010, D10.2). */
+export const MeResponse = z.object({
+  account: z.object({ id: z.uuid(), email: z.string(), name: z.string().nullable() }),
+  /** Approved libraries the account belongs to, oldest membership first. */
+  libraries: z.array(LibraryMembership),
+  /** Libraries it asked for that are waiting for approval (D10.3). */
+  pending: z.array(PendingLibrary),
+  /** The library `/` opens, if the account still belongs to it. */
+  lastLibraryId: z.uuid().nullable(),
+});
+export type MeResponse = z.infer<typeof MeResponse>;
+
+export const CreateLibraryRequest = z.object({
+  name: z.string().trim().min(1, 'Give the library a name').max(100),
+});
+export type CreateLibraryRequest = z.infer<typeof CreateLibraryRequest>;

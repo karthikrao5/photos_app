@@ -4,17 +4,20 @@
  */
 
 export interface paths {
-    "/api/auth/config": {
+    "/api/auth/start": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** How the owner signs in, and whether first-run setup is pending */
+        /** Sign in or create an account at the identity provider (ADR-0011, D11.1) */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    intent?: "signin" | "signup";
+                    next?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -26,21 +29,7 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": {
-                            setupRequired: boolean;
-                            setupTokenRequired: boolean;
-                            method: {
-                                /** @enum {string} */
-                                type: "password";
-                            } | {
-                                /** @enum {string} */
-                                type: "redirect";
-                                label: string;
-                                startUrl: string;
-                            };
-                        };
-                    };
+                    content?: never;
                 };
             };
         };
@@ -52,14 +41,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/auth/session": {
+    "/api/auth/callback": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** The current owner session */
+        /** Where the identity provider sends the browser back */
         get: {
             parameters: {
                 query?: never;
@@ -74,28 +63,7 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            kind: "owner";
-                            /** Format: date-time */
-                            createdAt: string;
-                            /** Format: date-time */
-                            expiresAt: string;
-                        };
-                    };
-                };
-                /** @description Default Response */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            message: string;
-                        };
-                    };
+                    content?: never;
                 };
             };
         };
@@ -135,6 +103,7 @@ export interface paths {
                         "application/json": {
                             /** @enum {boolean} */
                             ok: true;
+                            redirectTo: string;
                         };
                     };
                 };
@@ -155,7 +124,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sign out all devices */
+        /** Sign out all devices (D11.3) */
         post: {
             parameters: {
                 query?: never;
@@ -174,191 +143,7 @@ export interface paths {
                         "application/json": {
                             /** @enum {boolean} */
                             ok: true;
-                        };
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/password/setup": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** First run: create the owner password and sign in */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        password: string;
-                        token?: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description Default Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {boolean} */
-                            ok: true;
-                        };
-                    };
-                };
-                /** @description Default Response */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            message: string;
-                        };
-                    };
-                };
-                /** @description Default Response */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            message: string;
-                        };
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/password/login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Sign in with the owner password */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        password: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description Default Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {boolean} */
-                            ok: true;
-                        };
-                    };
-                };
-                /** @description Default Response */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            message: string;
-                        };
-                    };
-                };
-                /** @description Default Response */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            message: string;
-                        };
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/auth/password/change-password": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Change the owner password; signs out every other device */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        currentPassword: string;
-                        newPassword: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description Default Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {boolean} */
-                            ok: true;
+                            redirectTo: string;
                         };
                     };
                 };
@@ -376,6 +161,77 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The signed-in account, its libraries and pending library requests */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            account: {
+                                /** Format: uuid */
+                                id: string;
+                                email: string;
+                                name: string | null;
+                            };
+                            libraries: {
+                                /** Format: uuid */
+                                id: string;
+                                name: string;
+                                /** @enum {string} */
+                                role: "viewer" | "editor" | "admin";
+                            }[];
+                            pending: {
+                                /** Format: uuid */
+                                id: string;
+                                name: string;
+                                /** Format: date-time */
+                                createdAt: string;
+                            }[];
+                            /** Format: uuid */
+                            lastLibraryId: string | null;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: string;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -472,14 +328,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/status": {
+    "/api/libraries": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Deployment status: database, worker, source mount and storage */
+        /** Libraries you belong to */
         get: {
             parameters: {
                 query?: never;
@@ -496,133 +352,20 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @enum {string} */
-                            status: "ok" | "degraded" | "error";
-                            version: string;
-                            database: {
-                                /** @enum {string} */
-                                status: "ok" | "degraded" | "error";
-                                latencyMs: number | null;
-                                error?: string;
-                            };
-                            worker: {
-                                /** @enum {string} */
-                                status: "ok" | "degraded" | "error";
-                                /** Format: date-time */
-                                lastHeartbeatAt: string | null;
-                            };
-                            source: {
-                                /** @enum {string} */
-                                status: "ok" | "degraded" | "error";
-                                path: string;
-                                readable: boolean;
-                                writable: boolean;
-                            };
-                            storage: {
-                                /** @enum {string} */
-                                status: "ok" | "degraded" | "error";
-                                path: string;
-                                writable: boolean;
-                            };
-                            backup: {
-                                /** @enum {string} */
-                                status: "ok" | "degraded" | "error";
-                                /** @enum {string} */
-                                state: "ok" | "never" | "overdue" | "failing";
-                                /** Format: date-time */
-                                lastSuccessAt: string | null;
-                            };
-                        };
-                    };
-                };
-                /** @description Default Response */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            message: string;
-                        };
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/backups": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Backup health and recent runs */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Default Response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            state: "ok" | "never" | "overdue" | "failing";
-                            /** Format: date-time */
-                            lastSuccessAt: string | null;
-                            running: boolean;
-                            schedule: string;
-                            retentionDays: number;
-                            runs: {
+                            libraries: {
+                                /** Format: uuid */
                                 id: string;
+                                name: string;
                                 /** @enum {string} */
-                                status: "running" | "succeeded" | "failed";
-                                /** @enum {string} */
-                                trigger: "scheduled" | "manual" | "initial";
-                                /** Format: date-time */
-                                startedAt: string;
-                                /** Format: date-time */
-                                finishedAt: string | null;
-                                fileName: string | null;
-                                sizeBytes: number | null;
-                                sha256: string | null;
-                                error: string | null;
-                                pruned: boolean;
+                                role: "viewer" | "editor" | "admin";
                             }[];
                         };
                     };
                 };
-                /** @description Default Response */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: string;
-                            message: string;
-                        };
-                    };
-                };
             };
         };
         put?: never;
-        /** Back up now */
+        /** Ask for a new library; it waits for approval by whoever runs the server (D10.3) */
         post: {
             parameters: {
                 query?: never;
@@ -630,17 +373,26 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
             responses: {
                 /** @description Default Response */
-                202: {
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
-                            /** @enum {boolean} */
-                            queued: true;
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                            /** Format: date-time */
+                            createdAt: string;
                         };
                     };
                 };
@@ -664,14 +416,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/libraries": {
+    "/api/status": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Libraries you can open */
+        /** Problems that stop part of this library working, for its banners */
         get: {
             parameters: {
                 query?: never;
@@ -688,11 +440,55 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            libraries: {
-                                /** Format: uuid */
-                                id: string;
-                                name: string;
-                            }[];
+                            folderReadable: boolean | null;
+                            /** @enum {string} */
+                            processing: "ok" | "stopped";
+                            /** Format: date-time */
+                            workerLastSeenAt: string | null;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{libraryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** This library and your role in it; remembered as the one `/` opens */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    libraryId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                            /** @enum {string} */
+                            role: "viewer" | "editor" | "admin";
                         };
                     };
                 };
