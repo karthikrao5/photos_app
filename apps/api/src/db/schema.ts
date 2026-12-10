@@ -399,6 +399,31 @@ export const items = pgTable(
   ],
 );
 
+/**
+ * Where a library's files come from (ADR-0012, D12.1): its uploads, kept in object storage, and
+ * at most one indexed folder on the server, read-only. A folder belongs to one library.
+ */
+export const sourceKind = pgEnum('source_kind', ['upload', 'folder']);
+export const sources = pgTable(
+  'sources',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    libraryId: libraryId(),
+    kind: sourceKind().notNull(),
+    /** Shown as the source's top-level folder in the Folders view: "Uploads", or the folder's name. */
+    name: text().notNull(),
+    /** A folder source's path under the photos root, '/'-separated; null for uploads. */
+    rootPath: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    libraryKey('sources', t),
+    uniqueIndex('sources_one_kind_per_library').on(t.libraryId, t.kind),
+    uniqueIndex('sources_root_path_key').on(t.rootPath),
+    check('sources_root_path_check', sql`(${t.kind} = 'folder') = (${t.rootPath} is not null)`),
+  ],
+);
+
 export const fileRole = pgEnum('file_role', ['primary', 'duplicate']);
 export const imageFormat = pgEnum('image_format', ['jpeg', 'heic', 'png']);
 
@@ -407,14 +432,24 @@ export const folders = pgTable(
   'folders',
   {
     id: uuid().primaryKey().defaultRandom(),
-    libraryId: libraryId(),
+    libraryId: childLibraryId(),
+    sourceId: uuid().notNull(),
+    /** Relative to the source; '' is the source's own top-level folder. */
     path: text().notNull(),
     parentId: uuid().references((): AnyPgColumn => folders.id, { onDelete: 'cascade' }),
     name: text().notNull(),
     depth: integer().notNull(),
     lastSeenScanId: uuid(),
   },
-  (t) => [uniqueIndex('folders_path_key').on(t.libraryId, t.path)],
+  (t) => [
+    foreignKey({
+      name: 'folders_source_id_fk',
+      columns: [t.libraryId, t.sourceId],
+      foreignColumns: [sources.libraryId, sources.id],
+    }).onDelete('cascade'),
+    uniqueIndex('folders_path_key').on(t.sourceId, t.path),
+    index().on(t.libraryId, t.path),
+  ],
 );
 
 /** One row per path under the photos folder (D2.4: identity is the path). */
@@ -424,8 +459,9 @@ export const files = pgTable(
     id: uuid().primaryKey().defaultRandom(),
     libraryId: childLibraryId(),
     itemId: uuid().notNull(),
+    sourceId: uuid().notNull(),
     role: fileRole().notNull(),
-    /** Relative to the photos folder, '/'-separated. */
+    /** Relative to its source, '/'-separated. */
     path: text().notNull(),
     folderId: uuid().references(() => folders.id, { onDelete: 'set null' }),
     size: bigint({ mode: 'number' }).notNull(),
@@ -444,7 +480,12 @@ export const files = pgTable(
       columns: [t.libraryId, t.itemId],
       foreignColumns: [items.libraryId, items.id],
     }).onDelete('cascade'),
-    uniqueIndex('files_path_key').on(t.libraryId, t.path),
+    foreignKey({
+      name: 'files_source_id_fk',
+      columns: [t.libraryId, t.sourceId],
+      foreignColumns: [sources.libraryId, sources.id],
+    }).onDelete('cascade'),
+    uniqueIndex('files_path_key').on(t.sourceId, t.path),
     index().on(t.libraryId, t.contentHash),
     index().on(t.itemId),
     index().on(t.folderId),
@@ -782,5 +823,43 @@ export const albumItems = pgTable(
     primaryKey({ columns: [t.albumId, t.itemId] }),
     index('album_items_order_idx').on(t.albumId, sql`${t.position} collate "C"`),
     index().on(t.itemId),
+  ],
+);
+
+/**
+ * Every upload a library accepted (ADR-0012, D12.3–D12.6), by its path in the upload source.
+ * The original is in object storage from the moment the row exists; processing it into an
+ * item happens afterwards. Videos are kept and counted but not shown yet (D12.6).
+ */
+export const uploadKind = pgEnum('upload_kind', ['photo', 'video']);
+export const uploadStatus = pgEnum('upload_status', ['pending', 'done', 'failed', 'kept']);
+export const uploads = pgTable(
+  'uploads',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    libraryId: childLibraryId(),
+    sourceId: uuid().notNull(),
+    path: text().notNull(),
+    contentHash: text().notNull(),
+    size: bigint({ mode: 'number' }).notNull(),
+    /** jpeg, heic or png for photos; the file extension for videos. */
+    format: text().notNull(),
+    kind: uploadKind().notNull(),
+    status: uploadStatus().notNull().default('pending'),
+    error: text(),
+    attempts: integer().notNull().default(0),
+    fileId: uuid(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: 'uploads_source_id_fk',
+      columns: [t.libraryId, t.sourceId],
+      foreignColumns: [sources.libraryId, sources.id],
+    }).onDelete('cascade'),
+    uniqueIndex('uploads_path_key').on(t.sourceId, t.path),
+    index().on(t.libraryId, t.contentHash),
+    index().on(t.libraryId, t.status),
   ],
 );

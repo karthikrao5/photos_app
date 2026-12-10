@@ -7,6 +7,7 @@ import type { Db } from '../db/client.ts';
 import { getMetaUpdatedAt, META_WORKER_HEARTBEAT } from '../db/meta.ts';
 import { backupHealth } from '../backups/health.ts';
 import { listRuns } from '../backups/service.ts';
+import type { BlobStore } from '../storage/blob-store.ts';
 
 /** The worker writes a heartbeat every minute; allow a few missed beats before flagging it. */
 export const WORKER_STALE_AFTER_MS = 3 * 60_000;
@@ -25,10 +26,24 @@ export interface SystemChecks {
   workerHeartbeat(): Promise<Date | null>;
   pathAccess(p: string): Promise<{ readable: boolean; writable: boolean }>;
   backup(): Promise<{ state: SystemStatusResponse['backup']['state']; lastSuccessAt: Date | null }>;
+  /** Whether each bucket answers (ADR-0012, D12.5). */
+  storage(): Promise<{ name: string; reachable: boolean }[]>;
 }
 
-export function createSystemChecks(db: Db): SystemChecks {
+export function createSystemChecks(
+  db: Db,
+  stores?: { main: BlobStore; backups: BlobStore },
+): SystemChecks {
   return {
+    async storage() {
+      if (!stores) return [];
+      return Promise.all(
+        [stores.main, stores.backups].map(async (s) => ({
+          name: s.bucket,
+          reachable: await s.isAvailable(),
+        })),
+      );
+    },
     async database() {
       const started = performance.now();
       try {
@@ -60,13 +75,13 @@ const worst = (...s: CheckStatus[]): CheckStatus =>
 
 export async function collectStatus(
   checks: SystemChecks,
-  config: Pick<Config, 'APP_VERSION' | 'PHOTOS_SOURCE_DIR' | 'DATA_DIR'>,
+  config: Pick<Config, 'APP_VERSION' | 'PHOTOS_SOURCE_DIR'>,
   now = new Date(),
 ): Promise<SystemStatusResponse> {
-  const [database, source, storage] = await Promise.all([
+  const [database, source, buckets] = await Promise.all([
     checks.database(),
     checks.pathAccess(config.PHOTOS_SOURCE_DIR),
-    checks.pathAccess(config.DATA_DIR),
+    checks.storage(),
   ]);
 
   const dbOk = database.status === 'ok';
@@ -88,7 +103,7 @@ export async function collectStatus(
   // An unavailable source is an expected state (unmounted share): previews and metadata
   // still work. A *writable* source breaks the read-only guarantee and is flagged too.
   const sourceStatus: CheckStatus = !source.readable || source.writable ? 'degraded' : 'ok';
-  const storageStatus: CheckStatus = storage.writable ? 'ok' : 'error';
+  const storageStatus: CheckStatus = buckets.every((b) => b.reachable) ? 'ok' : 'error';
 
   return {
     status: worst(database.status, workerStatus, sourceStatus, storageStatus, backupStatus),
@@ -96,7 +111,7 @@ export async function collectStatus(
     database,
     worker: { status: workerStatus, lastHeartbeatAt: heartbeat?.toISOString() ?? null },
     source: { status: sourceStatus, path: config.PHOTOS_SOURCE_DIR, ...source },
-    storage: { status: storageStatus, path: config.DATA_DIR, writable: storage.writable },
+    storage: { status: storageStatus, buckets },
     backup: {
       status: backupStatus,
       state: backup?.state ?? 'failing',

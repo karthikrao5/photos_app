@@ -154,9 +154,16 @@ async function seed(db: Db) {
   if (samples.length === 0) {
     throw new Error('No real photos with generated previews: scan a few photos first, then seed.');
   }
-  const root = (await db.execute<{ id: string }>(sql`select id from folders where path = ''`))
-    .rows[0];
-  if (!root) throw new Error('No root folder: run a scan first.');
+  // Seeded files go in the library's folder source, under perf-seed/ (they aren't on disk: don't
+  // scan before removing them with --reset).
+  const root = (
+    await db.execute<{ id: string; source_id: string }>(
+      sql`select fo.id, fo.source_id from folders fo join sources s on s.id = fo.source_id
+          where s.kind = 'folder' and fo.path = ''`,
+    )
+  ).rows[0];
+  if (!root) throw new Error('No scanned folder: attach a folder and scan it first.');
+  const src = root.source_id;
   log(
     `seeding ${count.toLocaleString()} items into "${library.name}" from ${samples.length} real files`,
   );
@@ -185,16 +192,18 @@ async function seed(db: Db) {
 
   // Folders: perf-seed/YYYY/MM.
   await db.execute(
-    sql`insert into folders (path, parent_id, name, depth) values (${ROOT}, ${root.id}, ${ROOT}, 1)`,
+    sql`insert into folders (source_id, path, parent_id, name, depth) values (${src}, ${ROOT}, ${root.id}, ${ROOT}, 1)`,
   );
   await db.execute(sql`
-    insert into folders (path, parent_id, name, depth)
-    select ${ROOT} || '/' || y, (select id from folders where path = ${ROOT}), y::text, 2
+    insert into folders (source_id, path, parent_id, name, depth)
+    select ${src}, ${ROOT} || '/' || y,
+      (select id from folders where source_id = ${src} and path = ${ROOT}), y::text, 2
     from (select distinct extract(year from taken)::int y from seed) s`);
   await db.execute(sql`
-    insert into folders (path, parent_id, name, depth)
-    select ${ROOT} || '/' || y || '/' || lpad(m::text, 2, '0'),
-      (select id from folders where path = ${ROOT} || '/' || y), lpad(m::text, 2, '0'), 3
+    insert into folders (source_id, path, parent_id, name, depth)
+    select ${src}, ${ROOT} || '/' || y || '/' || lpad(m::text, 2, '0'),
+      (select id from folders where source_id = ${src} and path = ${ROOT} || '/' || y),
+      lpad(m::text, 2, '0'), 3
     from (select distinct extract(year from taken)::int y, extract(month from taken)::int m from seed) s`);
 
   await db.execute(sql`
@@ -222,14 +231,14 @@ async function seed(db: Db) {
   log('inserted items');
 
   await db.execute(sql`
-    insert into files (id, item_id, role, path, folder_id, size, mtime_ms, content_hash, format)
-    select s.file_id, s.item_id, 'primary',
+    insert into files (id, item_id, source_id, role, path, folder_id, size, mtime_ms, content_hash, format)
+    select s.file_id, s.item_id, ${src}, 'primary',
       ${ROOT} || '/' || to_char(s.taken, 'YYYY/MM') || '/IMG_' || lpad(s.n::text, 6, '0') || '.jpg',
       f.id, 2500000 + (s.n % 1000) * 1000, extract(epoch from s.taken)::bigint * 1000,
       x.hash, x.format::image_format
     from seed s
     join seed_samples x on x.i = s.sample
-    join folders f on f.path = ${ROOT} || '/' || to_char(s.taken, 'YYYY/MM')`);
+    join folders f on f.source_id = ${src} and f.path = ${ROOT} || '/' || to_char(s.taken, 'YYYY/MM')`);
   await db.execute(sql`
     insert into extracted_metadata (file_id, taken_local, taken_offset_minutes, lat, lon, make, model, width, height)
     select s.file_id,

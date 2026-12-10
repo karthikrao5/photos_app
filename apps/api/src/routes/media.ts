@@ -1,11 +1,11 @@
 import path from 'node:path';
-import { stat } from 'node:fs/promises';
+import type { Readable } from 'node:stream';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { BrowseApi } from '../library/browse.ts';
 
 /**
  * Image bytes. Generated images are addressed by content hash, so they can be cached forever.
- * Originals are read from the photos folder (D2.2); HEIC originals are served as a generated
+ * Originals come from object storage or the library's folder (D2.2, D12.1); HEIC originals are served as a generated
  * full-size JPEG because browsers can't display HEIC.
  */
 const PLACEHOLDER = Buffer.from(
@@ -42,7 +42,7 @@ async function sendFile(
     mime: string;
     etag: string;
     cache: string;
-    open: (r?: { start: number; end: number }) => NodeJS.ReadableStream;
+    open: (r?: { start: number; end: number }) => Promise<Readable>;
   },
 ) {
   reply
@@ -61,10 +61,10 @@ async function sendFile(
       .code(206)
       .header('Content-Range', `bytes ${range.start}-${range.end}/${opts.size}`)
       .header('Content-Length', range.end - range.start + 1);
-    return reply.send(opts.open(range));
+    return reply.send(await opts.open(range));
   }
   reply.header('Content-Length', opts.size);
-  return reply.send(opts.open());
+  return reply.send(await opts.open());
 }
 
 export const mediaRoutes: FastifyPluginAsync<{ browse: BrowseApi }> = async (app, { browse }) => {
@@ -77,7 +77,7 @@ export const mediaRoutes: FastifyPluginAsync<{ browse: BrowseApi }> = async (app
         return reply.code(404).send({ error: 'not_found', message: 'No such image.' });
       }
       const d = await browse.derivative(hash, kind);
-      if (!('path' in d)) {
+      if (!('key' in d)) {
         // Not generated yet: a neutral placeholder the grid can show, never cached.
         return reply
           .code(d.status === 'failed' ? 404 : 202)
@@ -85,13 +85,12 @@ export const mediaRoutes: FastifyPluginAsync<{ browse: BrowseApi }> = async (app
           .type('image/svg+xml')
           .send(PLACEHOLDER);
       }
-      const st = await stat(d.path);
       return sendFile(req, reply, {
-        size: st.size,
+        size: d.size,
         mime: 'image/webp',
         etag: `"${hash}-${kind}"`,
         cache: 'private, max-age=31536000, immutable',
-        open: (r) => browse.openDerived(d.path, r),
+        open: (r) => browse.openDerived(d.key, r),
       });
     },
   );
@@ -105,7 +104,7 @@ export const mediaRoutes: FastifyPluginAsync<{ browse: BrowseApi }> = async (app
         const status = o.reason === 'source_unavailable' ? 503 : 404;
         const message = {
           not_found: 'No such item.',
-          file_missing: 'The original file is missing from the photos folder.',
+          file_missing: 'The original file is missing.',
           source_unavailable:
             'The photos folder is unavailable, so the original can’t be shown. Previews still work.',
         }[o.reason];
@@ -114,24 +113,23 @@ export const mediaRoutes: FastifyPluginAsync<{ browse: BrowseApi }> = async (app
       // Download (ADR-0013, D13.1): every member gets the original as stored, with its
       // embedded metadata. Viewing a HEIC shows a JPEG rendering instead.
       if (req.query.download !== undefined) {
-        reply.header('Content-Disposition', contentDisposition(path.posix.basename(o.rel)));
+        reply.header('Content-Disposition', contentDisposition(path.posix.basename(o.file.path)));
         return sendFile(req, reply, {
           size: o.size,
           mime: ORIGINAL_MIME[o.format],
           etag: `"${o.hash}"`,
           cache: 'private, max-age=86400',
-          open: (r) => browse.openOriginal(o.rel, r),
+          open: (r) => browse.openOriginal(o.file, r),
         });
       }
       if (o.format === 'heic') {
-        const full = await browse.fullJpeg(o.hash, { path: o.rel, format: o.format });
-        const st = await stat(full);
+        const full = await browse.fullJpeg(o.file);
         return sendFile(req, reply, {
-          size: st.size,
+          size: full.size,
           mime: 'image/jpeg',
           etag: `"${o.hash}-full"`,
           cache: 'private, max-age=86400',
-          open: (r) => browse.openDerived(full, r),
+          open: (r) => browse.openDerived(full.key, r),
         });
       }
       return sendFile(req, reply, {
@@ -139,7 +137,7 @@ export const mediaRoutes: FastifyPluginAsync<{ browse: BrowseApi }> = async (app
         mime: MIME[o.format],
         etag: `"${o.hash}"`,
         cache: 'private, max-age=86400',
-        open: (r) => browse.openOriginal(o.rel, r),
+        open: (r) => browse.openOriginal(o.file, r),
       });
     },
   );

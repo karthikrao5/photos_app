@@ -1,7 +1,4 @@
-import type { ReadStream } from 'node:fs';
-import { createReadStream } from 'node:fs';
-import { mkdir, rename } from 'node:fs/promises';
-import path from 'node:path';
+import type { Readable } from 'node:stream';
 import type { CuratedValues, GridItem, ItemDetail, TimelineIndex } from '@photos/shared';
 import { and, asc, desc, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
@@ -19,14 +16,21 @@ import {
 } from '../db/schema.ts';
 import { resolveZone } from './dates.ts';
 import { COLUMN_FIELDS } from './edits.ts';
-import { derivedPath, fileExists, openImage } from './derive.ts';
-import type { Source } from './source.ts';
+import type { BlobStore } from '../storage/blob-store.ts';
+import { derivedKey, openImage } from './derive.ts';
+import type { FileRef, Originals } from './originals.ts';
 import { type ListQuery, listOrder, listWhere } from './lists.ts';
 import { type VisibilityOptions, visibleItems } from './visibility.ts';
 
 export type OriginalResult =
-  | { ok: true; rel: string; size: number; format: 'jpeg' | 'png' | 'heic'; hash: string }
+  | { ok: true; file: FileRef; size: number; format: 'jpeg' | 'png' | 'heic'; hash: string }
   | { ok: false; reason: 'not_found' | 'file_missing' | 'source_unavailable' };
+
+/** A stored object to send. */
+export interface StoredObject {
+  key: string;
+  size: number;
+}
 
 export interface BrowseApi {
   timelineIndex(opts: VisibilityOptions): Promise<TimelineIndex>;
@@ -34,16 +38,16 @@ export interface BrowseApi {
   timelineDays(from: string, to: string, opts: VisibilityOptions): Promise<GridItem[]>;
   undated(offset: number, limit: number, opts: VisibilityOptions): Promise<GridItem[]>;
   item(id: string): Promise<ItemDetail | null>;
-  /** Absolute path of a generated image, or its status if not ready. */
+  /** A generated image in object storage, or its status if not ready. */
   derivative(
     hash: string,
     kind: 'thumb' | 'preview',
-  ): Promise<{ path: string } | { status: 'pending' | 'failed' | 'unknown' }>;
+  ): Promise<StoredObject | { status: 'pending' | 'failed' | 'unknown' }>;
   original(itemId: string): Promise<OriginalResult>;
-  openOriginal(rel: string, range?: { start: number; end: number }): ReadStream;
+  openOriginal(file: FileRef, range?: { start: number; end: number }): Promise<Readable>;
   /** Full-size JPEG for formats browsers can't show (HEIC), generated on first request. */
-  fullJpeg(hash: string, file: { path: string; format: string }): Promise<string>;
-  openDerived(absPath: string, range?: { start: number; end: number }): ReadStream;
+  fullJpeg(file: FileRef): Promise<StoredObject>;
+  openDerived(key: string, range?: { start: number; end: number }): Promise<Readable>;
   /** A flat list (Inbox, Trash, …) in its own order. */
   list(q: ListQuery, offset: number, limit: number): Promise<{ items: GridItem[]; total: number }>;
   counts(): Promise<{ inbox: number; trash: number; rejected: number; missing: number }>;
@@ -60,9 +64,8 @@ const timelineOrder = [
 
 export function createBrowseApi(
   db: Db,
-  source: Source,
-  /** The current library's folder for generated files. */
-  dataDirFor: () => string,
+  originals: Originals,
+  blob: BlobStore,
   defaultZone: () => Promise<string> = async () => 'UTC',
 ): BrowseApi {
   const gridSelect = {
@@ -253,20 +256,25 @@ export function createBrowseApi(
 
     async derivative(hash, kind) {
       const [row] = await db
-        .select({ status: derivatives.status })
+        .select({
+          libraryId: derivatives.libraryId,
+          status: derivatives.status,
+          bytes: derivatives.bytes,
+        })
         .from(derivatives)
         .where(and(eq(derivatives.contentHash, hash), eq(derivatives.kind, kind)));
       if (!row) return { status: 'unknown' };
       if (row.status !== 'ready') return { status: row.status };
-      const p = derivedPath(dataDirFor(), hash, kind);
-      return (await fileExists(p)) ? { path: p } : { status: 'pending' };
+      if (row.bytes === null) return { status: 'pending' };
+      return { key: derivedKey(row.libraryId, hash, kind), size: row.bytes };
     },
 
     async original(itemId) {
       const [row] = await db
         .select({
+          libraryId: files.libraryId,
+          sourceId: files.sourceId,
           path: files.path,
-          size: files.size,
           format: files.format,
           hash: files.contentHash,
           missing: files.missingSince,
@@ -276,28 +284,42 @@ export function createBrowseApi(
         .where(eq(items.id, itemId));
       if (!row) return { ok: false, reason: 'not_found' };
       if (row.missing) return { ok: false, reason: 'file_missing' };
-      try {
-        const st = await source.stat(row.path);
-        return { ok: true, rel: row.path, size: st.size, format: row.format, hash: row.hash };
-      } catch {
-        return {
-          ok: false,
-          reason: (await source.isAvailable()) ? 'file_missing' : 'source_unavailable',
-        };
-      }
+      const file: FileRef = {
+        libraryId: row.libraryId,
+        sourceId: row.sourceId,
+        path: row.path,
+        contentHash: row.hash,
+        format: row.format,
+      };
+      const size = await originals.size(file);
+      if (size !== null) return { ok: true, file, size, format: row.format, hash: row.hash };
+      const folder = await originals.folder();
+      const unavailable = folder?.sourceId === row.sourceId && !(await folder.source.isAvailable());
+      return { ok: false, reason: unavailable ? 'source_unavailable' : 'file_missing' };
     },
 
-    openOriginal: (rel, range) => source.openRead(rel, range),
+    openOriginal: (file, range) => originals.open(file, range),
 
-    async fullJpeg(hash, file) {
-      const out = derivedPath(dataDirFor(), hash, 'full');
-      if (await fileExists(out)) return out;
-      const opened = await openImage(source, file, dataDirFor());
+    async fullJpeg(file) {
+      const hash = file.contentHash;
+      const [row] = await db
+        .select({ bytes: derivatives.bytes })
+        .from(derivatives)
+        .where(
+          and(
+            eq(derivatives.contentHash, hash),
+            eq(derivatives.kind, 'full'),
+            eq(derivatives.status, 'ready'),
+          ),
+        );
+      const key = derivedKey(file.libraryId, hash, 'full');
+      if (row?.bytes) return { key, size: row.bytes };
+      const opened = await openImage(originals, file);
       try {
-        await mkdir(path.dirname(out), { recursive: true });
-        const tmp = `${out}.${process.pid}.${Date.now()}.tmp`;
-        const info = await opened.image.jpeg({ quality: 90 }).toFile(tmp);
-        await rename(tmp, out);
+        const { data, info } = await opened.image
+          .jpeg({ quality: 90 })
+          .toBuffer({ resolveWithObject: true });
+        await blob.putIfAbsent(key, data, { contentType: 'image/jpeg' });
         await db
           .insert(derivatives)
           .values({
@@ -306,16 +328,19 @@ export function createBrowseApi(
             status: 'ready',
             width: info.width,
             height: info.height,
-            bytes: info.size,
+            bytes: data.length,
           })
-          .onConflictDoNothing();
-        return out;
+          .onConflictDoUpdate({
+            target: [derivatives.libraryId, derivatives.contentHash, derivatives.kind],
+            set: { status: 'ready', bytes: data.length, updatedAt: new Date() },
+          });
+        return { key, size: data.length };
       } finally {
         await opened.cleanup();
       }
     },
 
-    openDerived: (absPath, range) => createReadStream(absPath, range),
+    openDerived: (key, range) => blob.get(key, range),
 
     async list(q, offset, limit) {
       const where = listWhere(q);
@@ -352,10 +377,15 @@ export function createBrowseApi(
 
     async emptyTrash() {
       return db.transaction(async (tx) => {
+        // Only files in the library's folder are listed for the owner to delete; uploaded
+        // originals are never removed, their items just stay hidden (D4.6, D12.2). Paths are
+        // relative to the photos root, like the folder's root_path.
         const rows = await tx.execute<{ path: string }>(sql`
-          select f.path from files f join items i on i.id = f.item_id
+          select concat_ws('/', nullif(s.root_path, ''), f.path) as path
+          from files f join items i on i.id = f.item_id
+          join sources s on s.id = f.source_id and s.kind = 'folder'
           where i.trashed_at is not null and f.missing_since is null
-          order by f.path`);
+          order by 1`);
         const marked = await tx.execute(sql`
           update items i set trash_emptied_at = now(), updated_at = now()
           where i.trashed_at is not null and i.trash_emptied_at is null

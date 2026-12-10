@@ -4,7 +4,8 @@
 #   1. Start a stack, scan a fixture library, curate a sample (titles, tags, people, albums,
 #      trash, reject, history, a share invite).
 #   2. Back up, and fingerprint everything a backup must hold.
-#   3. Destroy the stack, including its volumes (database and generated images).
+#   3. Destroy the stack and its database. Object storage, which holds the backup bucket,
+#      survives, as a backup kept elsewhere would.
 #   4. Start a fresh stack on the same photos folder and restore, following
 #      docs/operations/restore.md step by step.
 #   5. Check the fingerprint matches, the same Auth0 user signs back in to the same library,
@@ -21,15 +22,15 @@ PORT=${DRILL_PORT:-18080}
 BASE="http://localhost:$PORT"
 WORK=$(mktemp -d)
 JAR="$WORK/cookies"
-mkdir -p "$WORK/photos" "$WORK/backups"
-chmod 0777 "$WORK/backups"
+mkdir -p "$WORK/photos"
 [[ -f .env.auth0 ]] || { echo "✗ .env.auth0 is missing: see docs/plan/multi-user-plan.md" >&2; exit 1; }
 oidc() { grep -E "^$1=" .env.auth0 | head -1 | cut -d= -f2-; }
 export E2E_RUN_ID="drill$(date +%s)$RANDOM" E2E_USER_FILE="$WORK/user.json"
 cat >"$WORK/env" <<ENV
 PHOTOS_DIR=$WORK/photos
-BACKUPS_DIR=$WORK/backups
-COMPOSE_PROFILES=db
+COMPOSE_PROFILES=db,storage
+S3_ACCESS_KEY_ID=drill
+S3_SECRET_ACCESS_KEY=drill-storage-secret
 POSTGRES_PASSWORD=drill
 APP_DB_PASSWORD=drill-app
 HTTP_PORT=$PORT
@@ -114,6 +115,7 @@ select 'identity', i.issuer, i.subject, i.account_id from identities i order by 
 select 'membership', m.library_id, m.account_id, m.role from memberships m order by 2, 3;
 select 'library', l.id, l.name, l.status, coalesce(l.quota_bytes::text,'') from libraries l order by 2;
 select 'settings', key, value::text from settings order by 2;
+select 'source', s.id, s.kind, s.name, coalesce(s.root_path,'') from sources s order by 2;
 SQL
 }
 
@@ -124,6 +126,7 @@ step "Starting the original stack"
 sign_in
 lib_id=$(post /api/libraries '{"name":"Drill library"}' | json "d['id']")
 cli libraries:approve "$lib_id" | grep -q '^Approved' || fail "approval failed"
+cli libraries:attach-folder "$lib_id" / | grep -q '^Attached' || fail "attaching the folder failed"
 L="/api/libraries/$lib_id"
 
 step "Scanning the fixture library"
@@ -159,21 +162,22 @@ printf '  %s rows fingerprinted (%s items, %s history operations)\n' "$(wc -l <"
 
 step "Backing up"
 cli backup:run >"$WORK/backup-run.txt" 2>&1 || fail "backup:run: $(cat "$WORK/backup-run.txt")"
-read -r backup sha < <(psql_db -F ' ' -c "select file_name, sha256 from backup_runs where status = 'succeeded' order by started_at desc limit 1")
-[[ $(sha256sum "$WORK/backups/$backup" | cut -d' ' -f1) == "$sha" ]] || fail "backup checksum mismatch"
-echo "  $backup ($(du -h "$WORK/backups/$backup" | cut -f1)), SHA-256 matches backup:status"
+backup=$(cli backup:list | head -1 | cut -d' ' -f1)
+[[ $backup == photos-*.dump ]] || fail "no dump in the backup bucket: $(cli backup:list)"
+cli backup:verify "$backup" | grep -q '^OK' || fail "backup checksum mismatch: $(cli backup:verify "$backup")"
+echo "  $backup in the backup bucket, SHA-256 matches backup:status"
 
-step "Destroying the stack, database and generated images included"
-"${DC[@]}" down -v >/dev/null 2>&1
-[[ -z $(docker volume ls -q --filter "name=${PROJECT}_") ]] || fail "volumes survived: $(docker volume ls -q --filter "name=${PROJECT}_")"
+step "Destroying the stack and its database"
+"${DC[@]}" down >/dev/null 2>&1
+docker volume rm "${PROJECT}_pgdata" >/dev/null || fail "could not remove the database volume"
 step "Fresh install: database and migrations (restore.md step 1)"
-"${DC[@]}" up -d --wait db >/dev/null 2>&1 || fail "db did not start"
+"${DC[@]}" up -d --wait db storage >/dev/null 2>&1 || fail "db or storage did not start"
 "${DC[@]}" run --rm migrate >/dev/null 2>&1 || fail "migrations failed"
 
 step "Restore (step 2)"
-"${DC[@]}" run --rm --no-deps worker node dist/cli.js restore "/backups/$backup" 2>&1 | tail -2
+"${DC[@]}" run --rm --no-deps worker node dist/cli.js restore "$backup" 2>&1 | tail -2
 # A second restore without --force must refuse: the library is no longer empty.
-if "${DC[@]}" run --rm --no-deps worker node dist/cli.js restore "/backups/$backup" >/dev/null 2>&1; then
+if "${DC[@]}" run --rm --no-deps worker node dist/cli.js restore "$backup" >/dev/null 2>&1; then
   fail "restore over a non-empty library ran without --force"
 fi
 

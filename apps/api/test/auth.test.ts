@@ -291,12 +291,18 @@ describe('libraries and roles (ADR-0010 D10.3, ADR-0013 D13.1)', () => {
         ...unavailableBrowseApi(),
         original: async () => ({
           ok: true,
-          rel: '2024/Café.jpg',
+          file: {
+            libraryId: '00000000-0000-4000-8000-000000000001',
+            sourceId: '00000000-0000-4000-8000-000000000000',
+            path: '2024/Café.jpg',
+            contentHash: 'a'.repeat(64),
+            format: 'jpeg',
+          },
           size: 3,
           format: 'jpeg',
           hash: 'a'.repeat(64),
         }),
-        openOriginal: () => Readable.from([Buffer.from('abc')]) as never,
+        openOriginal: async () => Readable.from([Buffer.from('abc')]) as never,
       },
     });
     app = built.app;

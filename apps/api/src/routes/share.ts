@@ -1,4 +1,3 @@
-import { createReadStream } from 'node:fs';
 import {
   ErrorResponse,
   InviteCreate,
@@ -217,12 +216,13 @@ export const viewerRoutes: FastifyPluginAsyncZod<{ share: ShareDeps }> = async (
       if (!(await invites.canSeeHash(req.viewer!.inviteId!, hash)))
         return reply.code(404).send(notFound);
       const d = await browse.derivative(hash, kind);
-      if (!('path' in d)) return reply.code(404).send(notFound);
+      if (!('key' in d)) return reply.code(404).send(notFound);
       return reply
         .type('image/webp')
         .header('Content-Disposition', 'inline')
+        .header('Content-Length', d.size)
         .header('Cache-Control', 'private, max-age=3600')
-        .send(createReadStream(d.path));
+        .send(await browse.openDerived(d.key));
     },
   );
 };

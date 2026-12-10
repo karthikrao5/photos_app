@@ -6,7 +6,7 @@ import { createDb } from '../../src/db/client.ts';
 import { items } from '../../src/db/schema.ts';
 import { createBrowseApi } from '../../src/library/browse.ts';
 import { createMetadataReader } from '../../src/library/extract.ts';
-import { createSource } from '../../src/library/source.ts';
+import { createOriginals } from '../../src/library/originals.ts';
 import { buildTestApp } from '../helpers.ts';
 import { libraryFixture } from './library-fixture.ts';
 
@@ -21,7 +21,7 @@ afterAll(async () => {
 beforeEach(() => lib.setup());
 afterEach(() => lib.teardown());
 
-async function signedInApp(browse = createBrowseApi(db, lib.source(), () => lib.dataDir)) {
+async function signedInApp(browse = createBrowseApi(db, lib.originals, lib.blob)) {
   const { app, signInAs } = await buildTestApp({ browse });
   const { cookie } = await signInAs('viewer');
   const get = (url: string, headers: Record<string, string> = {}) =>
@@ -89,7 +89,7 @@ describe('timeline (D5.3)', () => {
 
   it('is owner-only', async () => {
     const { app } = await buildTestApp({
-      browse: createBrowseApi(db, lib.source(), () => lib.dataDir),
+      browse: createBrowseApi(db, lib.originals, lib.blob),
     });
     expect((await app.inject('/api/timeline/index')).statusCode).toBe(401);
     expect((await app.inject('/api/media/h/' + 'a'.repeat(64) + '/thumb')).statusCode).toBe(401);
@@ -175,8 +175,9 @@ describe('media', () => {
     await lib.scan();
     const id = await lib.itemAt('a.jpg');
 
+    // The photos root without the folder: as if its share weren't mounted.
     const unmounted = await signedInApp(
-      createBrowseApi(db, createSource(path.join(lib.root, 'gone')), () => lib.dataDir),
+      createBrowseApi(db, createOriginals(db, lib.blob, path.join(lib.root, 'gone')), lib.blob),
     );
     const res = await unmounted.get(`/api/media/items/${id}/original`);
     expect(res.statusCode).toBe(503);

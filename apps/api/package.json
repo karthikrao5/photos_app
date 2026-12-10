@@ -15,9 +15,12 @@
     "cli": "tsx --env-file-if-exists=.env.development --env-file-if-exists=.env.local src/cli.ts",
     "test:db": "vitest run --config vitest.db.config.ts",
     "seed:perf": "tsx --env-file-if-exists=.env.development --env-file-if-exists=.env.local scripts/seed-perf.ts",
-    "bench": "tsx --env-file-if-exists=.env.development --env-file-if-exists=.env.local bench/run.ts"
+    "bench": "tsx --env-file-if-exists=.env.development --env-file-if-exists=.env.local bench/run.ts",
+    "dev:upload": "tsx --env-file-if-exists=.env.development --env-file-if-exists=.env.local scripts/dev-upload.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1188.0",
+    "@aws-sdk/lib-storage": "^3.1188.0",
     "@fastify/cookie": "^11.1.5",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/swagger": "^9.9.6",

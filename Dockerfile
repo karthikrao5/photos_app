@@ -49,15 +49,15 @@ RUN apt-get update \
  && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 ARG APP_VERSION=dev
 ENV NODE_ENV=production APP_VERSION=${APP_VERSION} \
-    PHOTOS_SOURCE_DIR=/photos DATA_DIR=/data BACKUP_DIR=/backups PORT=3001
+    PHOTOS_SOURCE_DIR=/photos PORT=3001
 WORKDIR /app
 COPY --from=api-build /out/package.json ./
 COPY --from=api-build /out/node_modules ./node_modules
 COPY --from=api-build /repo/apps/api/dist ./dist
 COPY --from=api-build /repo/apps/api/drizzle ./drizzle
-# /data is app-owned storage; /photos is where the originals are mounted read-only;
-# /backups is where the worker writes database backups.
-RUN mkdir -p /data /photos /backups && chown node:node /data /backups
+# /photos is where the photos root is mounted read-only. Everything the app keeps is in the
+# database or object storage (ADR-0012, D12.5): the container runs with a read-only filesystem.
+RUN mkdir -p /photos
 USER node
 EXPOSE 3001
 CMD ["node", "--enable-source-maps", "dist/server.js"]

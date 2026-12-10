@@ -11,8 +11,7 @@ PORT=${SMOKE_PORT:-18080}
 BASE="http://localhost:$PORT"
 WORK=$(mktemp -d)
 JAR="$WORK/cookies"
-mkdir -p "$WORK/photos" "$WORK/backups"
-chmod 0777 "$WORK/backups"
+mkdir -p "$WORK/photos"
 
 [[ -f .env.auth0 ]] || { echo "✗ .env.auth0 is missing: see docs/plan/multi-user-plan.md" >&2; exit 1; }
 # Only the sign-in settings go to the containers; the Management API credentials stay with the
@@ -22,8 +21,9 @@ export E2E_RUN_ID="smoke$(date +%s)$RANDOM"
 
 cat >"$WORK/env" <<ENV
 PHOTOS_DIR=$WORK/photos
-BACKUPS_DIR=$WORK/backups
-COMPOSE_PROFILES=db
+COMPOSE_PROFILES=db,storage
+S3_ACCESS_KEY_ID=smoke
+S3_SECRET_ACCESS_KEY=smoke-storage-secret
 POSTGRES_PASSWORD=smoke-test
 APP_DB_PASSWORD=smoke-app
 HTTP_PORT=$PORT
@@ -96,25 +96,38 @@ id=$(api -H 'content-type: application/json' -d '{"name":"Smoke library"}' "$BAS
 api "$BASE/api/me" | json "[p['id'] for p in d['pending']]" | grep -q "$id" || fail "library not pending"
 cli actions | grep -q "library $id" || fail "no server action for the library request"
 cli libraries:approve "$id" | grep -q '^Approved' || fail "approval failed"
+# The whole photos root becomes this library's folder (ADR-0012, D12.1).
+cli libraries:attach-folder "$id" / | grep -q '^Attached' || fail "attaching the folder failed"
 L="/api/libraries/$id"
 # The home page opens the library (/l/<id>).
 home=$(api -L -o /dev/null -w '%{http_code} %{url_effective}' "$BASE/")
 [[ $home == "200 $BASE/l/$id" ]] || fail "library page not reachable ($home)"
 
-step "Status: database, worker, read-only originals"
-wait_for "$L/status" "d['processing']=='ok'" 60
+step "Status: database, worker, object storage, read-only originals"
+wait_for "$L/status" "d['processing']=='ok' and d['folderReadable'] is True" 60
 cli status >"$WORK/status.txt" || true
 grep -q '✓ database' "$WORK/status.txt" || fail "database: $(cat "$WORK/status.txt")"
-grep -q 'photos folder .*read-only' "$WORK/status.txt" || fail "photos mount: $(cat "$WORK/status.txt")"
+grep -q '✓ storage .*photos: reachable, photos-backups: reachable' "$WORK/status.txt" || fail "storage: $(cat "$WORK/status.txt")"
+grep -q 'photos root .*read-only' "$WORK/status.txt" || fail "photos mount: $(cat "$WORK/status.txt")"
+
+step "Nothing on server disk: the app containers' filesystems are read-only (D12.5)"
+for svc in api worker migrate; do
+  cid=$("${DC[@]}" ps -a -q "$svc")
+  [[ $(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$cid") == true ]] || fail "$svc is writable"
+done
+"${DC[@]}" exec -T api sh -c 'touch /app/x 2>/dev/null' && fail "the api container could write to /app"
+"${DC[@]}" exec -T api sh -c 'touch /tmp/x && rm /tmp/x' || fail "the api container has no in-memory /tmp"
 
 step "Initial backup runs on a fresh install (D7.1)"
 for _ in $(seq 1 90); do cli backup:status | grep -q '^Backups: ok' && break; sleep 1; done
 cli backup:status | grep -q '^Backups: ok' || fail "no initial backup: $(cli backup:status)"
-ls "$WORK"/backups/photos-*.dump >/dev/null || fail "no backup file in BACKUPS_DIR"
+# The dump is in the backup bucket (ADR-0012, D12.7).
+dumps() { cli backup:list | grep -c '^photos-.*\.dump ' || true; }
+[[ $(dumps) -ge 1 ]] || fail "no dump in the backup bucket"
 
 step "Back up now (server command)"
 cli backup:run >"$WORK/backup-run.txt" 2>&1 || fail "backup:run: $(cat "$WORK/backup-run.txt")"
-[[ $(ls "$WORK"/backups/photos-*.dump | wc -l) -ge 2 ]] || fail "backup:run wrote no new file"
+[[ $(dumps) -ge 2 ]] || fail "backup:run stored no new dump"
 
 for f in scripts/smoke.d/*.check.sh; do [[ -e "$f" ]] && source "$f"; done
 

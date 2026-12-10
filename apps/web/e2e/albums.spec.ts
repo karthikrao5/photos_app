@@ -87,10 +87,11 @@ test.describe('albums and folders (D5.1, D5.2)', () => {
     await expect(page.getByTestId('kind-label')).toContainText('Folder');
     const folderList = page.getByTestId('folder-list');
     await expect(folderList.locator('a').first()).toBeVisible();
+    // The top level lists the sources (D12.1); open the indexed folder, then a folder in it.
     await folderList.locator('a').first().click();
-    await expect(page.getByRole('navigation', { name: 'Folder path' })).toContainText(
-      'Photos folder',
-    );
+    await expect(page.getByTestId('folder-list').locator('a').first()).toBeVisible();
+    await page.getByTestId('folder-list').locator('a').first().click();
+    await expect(page.getByRole('navigation', { name: 'Folder path' })).toContainText('Folders');
     await expect(page.getByRole('button', { name: /rename|delete/i })).toHaveCount(0);
   });
 });

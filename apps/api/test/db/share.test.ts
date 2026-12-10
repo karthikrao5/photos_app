@@ -66,7 +66,7 @@ async function setup(enabled = true) {
   await curation.edits.apply({ ids: [c!] }, { trash: true });
 
   const sessions = createSessionStore(db);
-  const browse = createBrowseApi(db, lib.source(), () => lib.dataDir);
+  const browse = createBrowseApi(db, lib.originals, lib.blob);
   const invites = createInviteService(db);
   const { app, signInAs } = await buildTestApp({
     sessions: sessions as never,

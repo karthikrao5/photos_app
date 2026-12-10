@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { PgBoss } from 'pg-boss';
 import {
   approveLibrary,
+  attachFolder,
   CommandError,
   declineLibrary,
   findAccount,
@@ -17,7 +19,16 @@ import {
   listRuns,
   restoreBackup,
 } from './backups/service.ts';
-import { adminDatabaseUrl, type Config, loadConfig, parseSize } from './config.ts';
+import {
+  adminDatabaseUrl,
+  backupStorageSettings,
+  type Config,
+  loadConfig,
+  parseSize,
+  storageSettings,
+} from './config.ts';
+import { createSource } from './library/source.ts';
+import { createBlobStore, initBuckets } from './storage/blob-store.ts';
 import { createDb, type Db } from './db/client.ts';
 import { runMigrations } from './db/migrations.ts';
 import { Queues } from './jobs/queues.ts';
@@ -194,9 +205,67 @@ const commands: Record<string, Command> = {
       }
     },
   },
+  'storage:init': {
+    usage: 'storage:init',
+    help: 'Create the storage buckets if needed, with versioning and the staging clean-up rule (ADR-0012, D12.5). The migrate step runs it.',
+    async run({ config }) {
+      for (const line of await initBuckets(storageSettings(config), backupStorageSettings(config)))
+        console.log(line);
+    },
+  },
+  'libraries:attach-folder': {
+    usage: 'libraries:attach-folder <library-id> <folder>',
+    help: 'Index a folder under the photos root (/photos in Docker) in one library, read-only (ADR-0012, D12.1). A library has at most one; a folder belongs to one library.',
+    async run({ db, config, args }) {
+      const [id, folder] = positional(args);
+      const r = await attachFolder(db, need(id, this.usage), need(folder, this.usage), (rel) =>
+        createSource(path.join(config.PHOTOS_SOURCE_DIR, rel)).isAvailable(),
+      );
+      console.log(
+        `Attached "${r.path || '/'}" to "${r.name}". Its admins can scan it from Settings.`,
+      );
+    },
+  },
+  'backup:list': {
+    usage: 'backup:list',
+    help: 'The database dumps in the backup bucket, newest first: the names restore takes.',
+    async run({ config }) {
+      const backups = createBlobStore(backupStorageSettings(config));
+      const dumps = [];
+      for await (const o of backups.list('db/')) {
+        if (o.key.endsWith('.dump')) dumps.push(o);
+      }
+      dumps.sort((a, b) => b.key.localeCompare(a.key));
+      if (!dumps.length) console.log(`No dumps in bucket ${backups.bucket}.`);
+      for (const d of dumps) {
+        console.log(`${d.key.slice('db/'.length)}  ${(d.size / 1e6).toFixed(1)} MB`);
+      }
+    },
+  },
+  'backup:verify': {
+    usage: 'backup:verify <backup>',
+    help: 'Read a dump back from the backup bucket and check it against the SHA-256 recorded when it was made.',
+    async run({ db, config, args }) {
+      const name = need(positional(args)[0], this.usage);
+      const runs = await listRuns(db, 1000);
+      const run = runs.find((r) => r.fileName === name && r.status === 'succeeded');
+      if (!run?.sha256) throw new CommandError(`No successful backup named ${name} is recorded.`);
+      const hash = createHash('sha256');
+      let size = 0;
+      for await (const chunk of await createBlobStore(backupStorageSettings(config)).get(
+        `db/${name}`,
+      )) {
+        hash.update(chunk as Buffer);
+        size += (chunk as Buffer).length;
+      }
+      const ok = hash.digest('hex') === run.sha256 && size === run.sizeBytes;
+      console.log(ok ? `OK ${name}: ${size} bytes, SHA-256 matches` : `MISMATCH ${name}`);
+      if (!ok) process.exitCode = 1;
+    },
+  },
   restore: {
-    usage: 'restore <file> [--force]',
-    help: 'Restore a backup over this database, then apply migrations (ADR-0007, D7.1). Refuses if libraries already hold data, unless --force. See docs/operations/restore.md.',
+    usage: 'restore <backup> [--force]',
+    help: 'Restore a backup (a dump name from backup:list, or a dump file) over this database, then apply migrations (ADR-0007, D7.1). Refuses if libraries already hold data, unless --force. See docs/operations/restore.md.',
     async run({ db, config, args }) {
       const file = need(positional(args)[0], this.usage);
       if (!flag(args, 'force') && !(await isLibraryEmpty(db))) {
@@ -206,19 +275,23 @@ const commands: Record<string, Command> = {
         );
       }
       console.log(`Restoring ${path.basename(file)} …`);
-      await restoreBackup(config, file);
+      await restoreBackup(config, createBlobStore(backupStorageSettings(config)), file);
       await runMigrations(db);
       await forgetGeneratedImages(db);
       console.log(
-        'Restore complete. Start the api and worker; thumbnails regenerate on the next scan.',
+        'Restore complete. Start the api and worker; thumbnails regenerate on the next scan, or with Settings → Rebuild thumbnails.',
       );
     },
   },
   status: {
     usage: 'status',
-    help: 'Deployment status: database, worker, photos folder, generated files and backups.',
+    help: 'Deployment status: database, worker, photos root, object storage and backups.',
     async run({ db, config }) {
-      const s = await collectStatus(createSystemChecks(db), config);
+      const stores = {
+        main: createBlobStore(storageSettings(config)),
+        backups: createBlobStore(backupStorageSettings(config)),
+      };
+      const s = await collectStatus(createSystemChecks(db, stores), config);
       const line = (name: string, status: string, detail: string) =>
         console.log(
           `${status === 'ok' ? '✓' : status === 'degraded' ? '!' : '✗'} ${name.padEnd(14)} ${detail}`,
@@ -233,14 +306,16 @@ const commands: Record<string, Command> = {
           : 'never seen',
       );
       line(
-        'photos folder',
+        'photos root',
         s.source.status,
         `${s.source.path}: ${s.source.readable ? 'readable' : 'not readable'}${s.source.writable ? ', WRITABLE (should be read-only)' : ', read-only'}`,
       );
       line(
-        'generated',
+        'storage',
         s.storage.status,
-        `${s.storage.path}: ${s.storage.writable ? 'writable' : 'not writable'}`,
+        s.storage.buckets
+          .map((b) => `${b.name}: ${b.reachable ? 'reachable' : 'NOT reachable'}`)
+          .join(', '),
       );
       line(
         'backups',

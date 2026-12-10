@@ -67,6 +67,8 @@ const app = await buildApp({
     currentScan: unused,
     stats: unused,
     rebuildThumbnails: unused,
+    uploads: unused,
+    retryUploads: unused,
   },
   auth: {
     sessions: {

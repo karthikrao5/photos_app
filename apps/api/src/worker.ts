@@ -1,5 +1,5 @@
 import { refreshAlbumSearchText } from './library/search-index.ts';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import {
   failInterruptedRuns,
   hasAnySuccessfulBackup,
@@ -7,12 +7,12 @@ import {
   type BackupTrigger,
 } from './backups/service.ts';
 import { createSessionStore } from './auth/sessions.ts';
-import { adminDatabaseUrl, loadConfig } from './config.ts';
+import { adminDatabaseUrl, backupStorageSettings, loadConfig, storageSettings } from './config.ts';
 import { createDb } from './db/client.ts';
 import { META_WORKER_HEARTBEAT, setMeta } from './db/meta.ts';
 import { scanRuns } from './db/schema.ts';
 import { startBoss } from './jobs/client.ts';
-import { inLibraryScope, libraryDataDir } from './jobs/library-jobs.ts';
+import { inLibraryScope } from './jobs/library-jobs.ts';
 import { scopedDb } from './db/scope.ts';
 import { Queues } from './jobs/queues.ts';
 import { enqueueDerivatives } from './library/api.ts';
@@ -20,7 +20,9 @@ import { generateDerivatives } from './library/derive.ts';
 import { getSettings } from './library/settings.ts';
 import { runScan } from './library/scanner.ts';
 import { createMetadataReader } from './library/extract.ts';
-import { createSource } from './library/source.ts';
+import { createOriginals } from './library/originals.ts';
+import { processUpload } from './library/uploads.ts';
+import { createBlobStore } from './storage/blob-store.ts';
 
 // Background worker: runs from the same image as the API with a different command, so it can
 // be scaled or deployed separately.
@@ -31,6 +33,9 @@ const { db, pool } = createDb(config.DATABASE_URL);
 const admin = createDb(adminDatabaseUrl(config));
 const lib = scopedDb();
 const boss = await startBoss(config.DATABASE_URL, 'worker');
+const blob = createBlobStore(storageSettings(config));
+const backupBlob = createBlobStore(backupStorageSettings(config));
+const originals = createOriginals(lib, blob, config.PHOTOS_SOURCE_DIR);
 
 // Heartbeat, shown on the status page.
 await boss.work(Queues.heartbeat, async () => {
@@ -50,7 +55,12 @@ await boss.schedule(Queues.purgeSessions, '17 3 * * *');
 // Database backups (ADR-0007, D7.1).
 await failInterruptedRuns(admin.db);
 await boss.work<{ trigger?: BackupTrigger }>(Queues.backup, async ([job]) => {
-  const { run, pruned } = await runBackup(admin.db, config, job?.data.trigger ?? 'scheduled');
+  const { run, pruned } = await runBackup(
+    admin.db,
+    config,
+    backupBlob,
+    job?.data.trigger ?? 'scheduled',
+  );
   if (run.status === 'succeeded') {
     console.log(`backup ${run.fileName} written (${run.sizeBytes} bytes); pruned ${pruned.length}`);
   } else {
@@ -67,12 +77,11 @@ await boss.schedule(
 if (!(await hasAnySuccessfulBackup(admin.db)))
   await boss.send(Queues.backup, { trigger: 'initial' });
 
-// Scanning the photos folder (ADR-0002) and generating thumbnails.
-const source = createSource(config.PHOTOS_SOURCE_DIR);
+// Scanning a library's folder (ADR-0002, D12.1), processing uploads (D12.4) and generating
+// thumbnails.
 const metadata = createMetadataReader(Math.min(config.WORKER_CONCURRENCY, 4));
 const scanDeps = {
   db: lib,
-  source,
   metadata,
   defaultZone: config.TZ,
   concurrency: config.WORKER_CONCURRENCY,
@@ -87,14 +96,50 @@ await boss.work<{ runId: string; libraryId: string }>(
   inLibraryScope(pool, async (job) => {
     // Read the library's default zone at scan time: it can change in Settings (R3).
     const { defaultTimeZone } = await getSettings(lib, config.TZ);
-    await runScan({ ...scanDeps, defaultZone: defaultTimeZone }, job.data.runId);
+    const folder = await originals.folder();
+    if (!folder) {
+      await lib
+        .update(scanRuns)
+        .set({
+          status: 'failed',
+          finishedAt: new Date(),
+          error: 'No folder is attached to this library.',
+        })
+        .where(eq(scanRuns.id, job.data.runId));
+      return;
+    }
+    await runScan(
+      {
+        ...scanDeps,
+        source: folder.source,
+        sourceId: folder.sourceId,
+        defaultZone: defaultTimeZone,
+      },
+      job.data.runId,
+    );
   }),
 );
 await boss.work<{ hash: string; libraryId: string }>(
   Queues.derive,
   { localConcurrency: config.WORKER_CONCURRENCY },
   inLibraryScope(pool, async (job) => {
-    await generateDerivatives(lib, source, libraryDataDir(config.DATA_DIR), job.data.hash);
+    await generateDerivatives(lib, originals, blob, job.data.hash);
+  }),
+);
+await boss.work<{ uploadId: string; libraryId: string }>(
+  Queues.ingestUpload,
+  { localConcurrency: config.WORKER_CONCURRENCY },
+  inLibraryScope(pool, async (job) => {
+    await processUpload(
+      {
+        db: lib,
+        originals,
+        metadata,
+        defaultZone: async () => (await getSettings(lib, config.TZ)).defaultTimeZone,
+        queueDerivatives: () => enqueueDerivatives(lib, boss),
+      },
+      job.data.uploadId,
+    );
   }),
 );
 await boss.work<{ albumId: string; libraryId: string }>(

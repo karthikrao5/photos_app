@@ -181,6 +181,11 @@ describe('asking for a library and approving it (ADR-0010 D10.3, ADR-0011 D11.2)
       )
     ).rows;
     expect(Number(q!.quota_bytes)).toBe(200e9);
+    // Every library can receive uploads (ADR-0012, D12.1).
+    const src = await owner.db.execute<{ kind: string; name: string }>(
+      sql`select kind, name from sources where library_id = ${lib.id}`,
+    );
+    expect(src.rows).toEqual([{ kind: 'upload', name: 'Uploads' }]);
     const all = (await listActions(owner.db, { all: true })).filter((a) => a.libraryId === lib.id);
     expect(all).toMatchObject([{ status: 'done', resolvedBy: 'libraries:approve' }]);
     expect((await listActions(owner.db)).some((a) => a.libraryId === lib.id)).toBe(false);

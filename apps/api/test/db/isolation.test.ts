@@ -39,10 +39,8 @@ beforeEach(async () => {
   await owner.db.execute(
     sql`truncate items, files, folders, extracted_metadata, scan_runs, scan_entries, file_events, derivatives, tags, item_tags cascade`,
   );
-  for (const f of [a, b]) {
-    f.root = await mkdtemp(path.join(os.tmpdir(), 'photos-src-'));
-    f.dataDir = await mkdtemp(path.join(os.tmpdir(), 'photos-data-'));
-  }
+  await a.attachFolder(owner.db, TEST_LIBRARY_ID);
+  await b.attachFolder(owner.db, OTHER_LIBRARY_ID);
   await a.photo('a.jpg', 1);
   await b.photo('b1.jpg', 2);
   await b.photo('b2.jpg', 3);
@@ -50,10 +48,7 @@ beforeEach(async () => {
   await inB(() => b.scan());
 });
 afterEach(async () => {
-  for (const f of [a, b]) {
-    await rm(f.root, { recursive: true, force: true });
-    await rm(f.dataDir, { recursive: true, force: true });
-  }
+  for (const f of [a, b]) await rm(f.root, { recursive: true, force: true });
 });
 afterAll(async () => {
   await metadata.close();
@@ -186,7 +181,7 @@ describe('library scope', () => {
 
 describe('library routes', () => {
   it('serve only the library in the URL; other ids are not found', async () => {
-    const browse = createBrowseApi(lib, a.source(), () => a.dataDir);
+    const browse = createBrowseApi(lib, a.originals, a.blob);
     // Real role checks in each library's scope, for the seeded admin of both libraries.
     const { app: server, signInAs } = await buildTestApp({
       browse,

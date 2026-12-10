@@ -7,6 +7,7 @@ import {
   memberships,
   serverActions,
   sessions,
+  sources,
 } from '../db/schema.ts';
 
 /**
@@ -87,6 +88,11 @@ export async function approveLibrary(db: Db, libraryId: string, defaultQuota: nu
       .insert(memberships)
       .values({ libraryId, accountId: lib.createdBy, role: 'admin' })
       .onConflictDoNothing();
+    // Every library can receive uploads (ADR-0012, D12.1).
+    await tx
+      .insert(sources)
+      .values({ libraryId, kind: 'upload', name: 'Uploads' })
+      .onConflictDoNothing();
     await resolveLibraryApproval(tx, libraryId, 'done', 'libraries:approve');
     return { name: lib.name, adminEmail: lib.email };
   });
@@ -161,4 +167,61 @@ export async function relinkAccount(db: Db, accountId: string, issuer: string, s
     await tx.insert(identities).values({ issuer, subject, accountId });
     await tx.delete(sessions).where(eq(sessions.accountId, accountId));
   });
+}
+
+/** A folder path under the photos root, '/'-separated; null if it leaves the root. */
+export function normalizeFolderPath(raw: string): string | null {
+  const parts = raw
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter((p) => p && p !== '.');
+  if (parts.some((p) => p === '..')) return null;
+  return parts.join('/');
+}
+
+/**
+ * Attaches a folder under the photos root to one library as its indexed folder (ADR-0012,
+ * D12.1). A folder, or one inside or around it, can't belong to two libraries; a library has at
+ * most one. `readable` checks the folder on disk.
+ */
+export async function attachFolder(
+  db: Db,
+  libraryId: string,
+  rawPath: string,
+  readable: (rel: string) => Promise<boolean>,
+) {
+  const rel = normalizeFolderPath(rawPath);
+  if (rel === null) throw new CommandError('The folder must be inside the photos root.');
+  const [lib] = await db
+    .select({ name: libraries.name, status: libraries.status })
+    .from(libraries)
+    .where(eq(libraries.id, libraryId));
+  if (!lib) throw new CommandError(`No library ${libraryId}.`);
+  if (lib.status !== 'approved')
+    throw new CommandError(`Library "${lib.name}" isn't approved yet.`);
+  if (!(await readable(rel))) {
+    throw new CommandError(`The folder "${rel || '/'}" doesn't exist or can't be read.`);
+  }
+  const folders = await db
+    .select({ libraryId: sources.libraryId, rootPath: sources.rootPath })
+    .from(sources)
+    .where(eq(sources.kind, 'folder'));
+  if (folders.some((f) => f.libraryId === libraryId)) {
+    throw new CommandError(`Library "${lib.name}" already has a folder attached.`);
+  }
+  const overlaps = (a: string, b: string) =>
+    a === b || a === '' || b === '' || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  const clash = folders.find((f) => overlaps(f.rootPath!, rel));
+  if (clash) {
+    throw new CommandError(
+      `"${rel || '/'}" overlaps "${clash.rootPath || '/'}", which belongs to another library.`,
+    );
+  }
+  await db.insert(sources).values({
+    libraryId,
+    kind: 'folder',
+    name: rel ? rel.slice(rel.lastIndexOf('/') + 1) : 'Photos folder',
+    rootPath: rel,
+  });
+  return { name: lib.name, path: rel };
 }

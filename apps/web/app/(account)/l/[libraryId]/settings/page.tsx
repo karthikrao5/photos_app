@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { LibrarySettingsForm } from '@/components/library-settings';
 import { ScanPanel } from '@/components/scan-panel';
+import { UploadsPanel } from '@/components/uploads-panel';
+import { formatBytes } from '@/lib/format';
 import { serverApi } from '@/lib/api';
 import { libraryUrls } from '@/lib/library';
 
@@ -19,9 +21,11 @@ export default async function SettingsPage({ params }: { params: Promise<{ libra
   if (!library) notFound();
   const admin = library.role === 'admin';
   const editor = admin || library.role === 'editor';
-  const { data: settings } = admin
-    ? await api.GET('/api/settings', { cache: 'no-store' })
-    : { data: undefined };
+  const [{ data: settings }, { data: health }] = await Promise.all([
+    admin ? api.GET('/api/settings', { cache: 'no-store' }) : Promise.resolve({ data: undefined }),
+    api.GET('/api/status', { cache: 'no-store' }),
+  ]);
+  const usage = health?.usage;
 
   return (
     <main className="narrow">
@@ -47,10 +51,36 @@ export default async function SettingsPage({ params }: { params: Promise<{ libra
         </section>
       )}
 
+      {editor && usage && (
+        <section>
+          <h2>Storage</h2>
+          <p data-testid="storage-usage">
+            {formatBytes(usage.usedBytes)} used
+            {usage.quotaBytes
+              ? ` of ${formatBytes(usage.quotaBytes)} (${Math.min(100, Math.round((usage.usedBytes / usage.quotaBytes) * 100))}%)`
+              : ', no limit'}
+            .
+          </p>
+          <p className="muted small">
+            Uploaded originals count once each, however many copies you upload. Generated images and
+            the library’s folder don’t count.
+          </p>
+          <UploadsPanel />
+        </section>
+      )}
+
       {admin && (
         <section>
-          <h2>Photos folder</h2>
-          <ScanPanel />
+          <h2>Library folder</h2>
+          {health?.folderReadable === null ? (
+            <p className="muted">
+              No folder on the server is attached to this library, so there’s nothing to scan.
+              Whoever runs the server can attach one with the <code>libraries:attach-folder</code>{' '}
+              command.
+            </p>
+          ) : (
+            <ScanPanel />
+          )}
         </section>
       )}
 

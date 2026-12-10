@@ -1,4 +1,4 @@
-/** Backup file naming. Retention only ever deletes files matching these patterns. */
+/** Backup dump naming. Retention only ever deletes objects matching these patterns. */
 const DONE = /^photos-(\d{8}T\d{6}Z)\.dump$/;
 const PARTIAL = /^photos-(\d{8}T\d{6}Z)\.dump\.partial$/;
 

@@ -15,10 +15,10 @@ import { createSessionStore } from '../src/auth/sessions.ts';
 import { createDb } from '../src/db/client.ts';
 import { createBrowseApi } from '../src/library/browse.ts';
 import { createCurationApi } from '../src/library/curation.ts';
-import { createSource } from '../src/library/source.ts';
-import { adminDatabaseUrl, loadConfig } from '../src/config.ts';
+import { createOriginals } from '../src/library/originals.ts';
+import { createBlobStore } from '../src/storage/blob-store.ts';
+import { adminDatabaseUrl, loadConfig, storageSettings } from '../src/config.ts';
 import { scopedDb, withAccount, withLibrary } from '../src/db/scope.ts';
-import { libraryDataDir } from '../src/jobs/library-jobs.ts';
 import { createLibrariesService } from '../src/library/libraries.ts';
 import type { InLibrary } from '../src/routes/scoping.ts';
 import { pickLibrary } from '../scripts/library-arg.ts';
@@ -33,6 +33,8 @@ const library = await pickLibrary(admin.db, args);
 await admin.pool.end();
 if (!library.adminAccountId) throw new Error(`Library "${library.name}" has no admin.`);
 const lib = scopedDb();
+const blob = createBlobStore(storageSettings(config));
+const originals = createOriginals(lib, blob, config.PHOTOS_SOURCE_DIR);
 const inLibrary: InLibrary = (id, accountId, fn) => withLibrary(pool, id, accountId, fn);
 
 const total = (
@@ -66,9 +68,7 @@ const app = await buildApp({
     inAccount: (accountId, fn) => withAccount(pool, accountId, fn),
   },
   library: unused,
-  browse: createBrowseApi(lib, createSource(config.PHOTOS_SOURCE_DIR), () =>
-    libraryDataDir(config.DATA_DIR),
-  ),
+  browse: createBrowseApi(lib, originals, blob),
   curation: createCurationApi(lib, config.TZ),
   organize: unused,
   maintenance: unused,

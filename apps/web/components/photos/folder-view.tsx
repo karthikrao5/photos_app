@@ -9,7 +9,10 @@ import { api } from '@/lib/browser-api';
 import { FlatGrid } from './flat-grid';
 import { useLibrary } from '@/lib/use-library';
 
-/** The read-only mirror of the photos folder (D5.2): real names, no editing. */
+/**
+ * The read-only Folders view (D5.2, D12.1): each source ("Uploads", the library's indexed folder)
+ * at the top, real folder names below, no editing.
+ */
 export function FolderView() {
   const lib = useLibrary();
   const id = useSearchParams().get('id') ?? undefined;
@@ -23,10 +26,14 @@ export function FolderView() {
   const f: FolderResponse | null = q.data?.data ?? null;
   if (q.isPending) return <div className="page-message muted">Loading…</div>;
   if (!f)
-    return <div className="page-message">No folders yet. Run a scan from the Status page.</div>;
+    return (
+      <div className="page-message">
+        No folders yet. Upload photos, or scan this library’s folder from Settings.
+      </div>
+    );
 
-  const href = (fid: string, path: string) =>
-    lib.href(path === '' ? '/folders' : `/folders?id=${fid}`);
+  const top = f.folder.id === '';
+  const href = (fid: string) => lib.href(fid === '' ? '/folders' : `/folders?id=${fid}`);
   const header = (
     <div className="album-head">
       <span className="kind-label" data-testid="kind-label">
@@ -35,12 +42,12 @@ export function FolderView() {
       </span>
       <nav className="breadcrumbs" aria-label="Folder path">
         {f.ancestors.map((a) => (
-          <span key={a.id}>
-            <Link href={href(a.id, a.path)}>{a.path === '' ? 'Photos folder' : a.name}</Link>
+          <span key={a.id || 'top'}>
+            <Link href={href(a.id)}>{a.name}</Link>
             <span className="muted"> / </span>
           </span>
         ))}
-        <h1>{f.folder.path === '' ? 'Photos folder' : f.folder.name}</h1>
+        <h1>{f.folder.name}</h1>
       </nav>
     </div>
   );
@@ -63,6 +70,15 @@ export function FolderView() {
       ))}
     </ul>
   );
+
+  if (top) {
+    return (
+      <div className="timeline-page">
+        <div className="toolbar">{header}</div>
+        {children}
+      </div>
+    );
+  }
 
   return (
     <FlatGrid

@@ -59,13 +59,17 @@ export const LibraryHealth = z.object({
   /** Scans and new thumbnails wait while the background worker is stopped. */
   processing: z.enum(['ok', 'stopped']),
   workerLastSeenAt: z.iso.datetime().nullable(),
+  /** Uploads whose processing failed; their originals are kept (ADR-0012, D12.4). */
+  uploadsFailed: z.number().int(),
+  /** Storage use (ADR-0010, D10.4), for admins and editors; null for viewers. */
+  usage: z.object({ usedBytes: z.number(), quotaBytes: z.number().nullable() }).nullable(),
 });
 export type LibraryHealth = z.infer<typeof LibraryHealth>;
 
 /** The current library, for the library pages' frame (registered under the library prefix). */
 export const libraryInfoRoutes: FastifyPluginAsyncZod<{
   libraries: LibrariesService;
-  health: () => Promise<LibraryHealth>;
+  health: (role: MemberRole) => Promise<LibraryHealth>;
 }> = async (app, { libraries, health }) => {
   app.get(
     '/status',
@@ -77,7 +81,7 @@ export const libraryInfoRoutes: FastifyPluginAsyncZod<{
         response: { 200: LibraryHealth },
       },
     },
-    async () => health(),
+    async (req) => health(req.role ?? 'viewer'),
   );
 
   app.get(

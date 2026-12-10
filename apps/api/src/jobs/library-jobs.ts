@@ -1,4 +1,3 @@
-import path from 'node:path';
 import type pg from 'pg';
 import type { Job } from 'pg-boss';
 import { currentLibraryId, withLibrary } from '../db/scope.ts';
@@ -28,9 +27,4 @@ export function inLibraryScope<T extends object>(
       await withLibrary(pool, job.data.libraryId, null, () => handler(job));
     }
   };
-}
-
-/** Generated files for one library live in their own folder under DATA_DIR. */
-export function libraryDataDir(dataDir: string, libraryId = currentLibraryId()): string {
-  return path.join(dataDir, 'libraries', libraryId);
 }

@@ -133,55 +133,74 @@ export interface FolderSummary {
   folderCount: number;
 }
 
-/** The read-only mirror of the photos folder's tree as of the last scan (D5.2). */
+/**
+ * The read-only Folders view (D5.2, ADR-0012 D12.1): each source is a top-level folder ("Uploads"
+ * and the library's indexed folder, as of its last scan), with its real folder names below.
+ */
 export function createFoldersService(db: Db) {
-  const summaries = async (where: ReturnType<typeof sql>): Promise<FolderSummary[]> => {
+  const summaries = async (
+    where: ReturnType<typeof sql>,
+  ): Promise<(FolderSummary & { sourceId: string })[]> => {
     const rows = await db.execute<{
       id: string;
+      source_id: string;
       name: string;
       path: string;
       item_count: number;
       folder_count: number;
     }>(sql`
-      select fo.id, fo.name, fo.path,
+      select fo.id, fo.source_id, case when fo.path = '' then s.name else fo.name end as name,
+        fo.path,
         (select count(distinct f.item_id)::int from files f join items i on i.id = f.item_id
           where f.folder_id = fo.id and i.trashed_at is null and not i.rejected) as item_count,
         (select count(*)::int from folders c where c.parent_id = fo.id) as folder_count
-      from folders fo where ${where}
-      order by lower(fo.name), fo.name`);
+      from folders fo join sources s on s.id = fo.source_id
+      where fo.library_id = current_setting('app.library_id')::uuid and ${where}
+      order by s.kind desc, lower(fo.name), fo.name`);
     return rows.rows.map((r) => ({
       id: r.id,
+      sourceId: r.source_id,
       name: r.name,
       path: r.path,
       itemCount: r.item_count,
       folderCount: r.folder_count,
     }));
   };
+  const strip = ({ sourceId: _s, ...f }: FolderSummary & { sourceId: string }) => f;
+  const TOP = { id: '', name: 'Folders', path: '' };
 
   return {
-    /** A folder (root when id is undefined) with its ancestors and child folders. */
+    /** A folder with its ancestors and child folders; the top level (no id) lists the sources. */
     async get(id?: string) {
-      const [folder] = await summaries(id ? sql`fo.id = ${id}` : sql`fo.path = ''`);
+      if (!id) {
+        const roots = (await summaries(sql`fo.path = ''`)).map(strip);
+        if (!roots.length) return null;
+        return {
+          folder: { ...TOP, itemCount: 0, folderCount: roots.length },
+          ancestors: [],
+          children: roots,
+        };
+      }
+      const [folder] = await summaries(sql`fo.id = ${id}`);
       if (!folder) return null;
       const parts = folder.path ? folder.path.split('/') : [];
-      const ancestorPaths = [''].concat(
-        parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/')),
-      );
-      const ancestors = folder.path
-        ? (
-            await db
-              .select({ id: folders.id, name: folders.name, path: folders.path })
-              .from(folders)
-              .where(
-                sql`${folders.path} in ${sql`(${sql.join(
-                  ancestorPaths.map((p) => sql`${p}`),
-                  sql`, `,
-                )})`}`,
-              )
-          ).sort((a, b) => a.path.length - b.path.length)
+      const ancestorPaths = folder.path
+        ? [''].concat(parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/')))
         : [];
-      const children = await summaries(sql`fo.parent_id = ${folder.id}`);
-      return { folder, ancestors, children };
+      const ancestors = ancestorPaths.length
+        ? (
+            await summaries(
+              sql`fo.source_id = ${folder.sourceId} and fo.path in ${sql`(${sql.join(
+                ancestorPaths.map((p) => sql`${p}`),
+                sql`, `,
+              )})`}`,
+            )
+          )
+            .sort((a, b) => a.path.length - b.path.length)
+            .map(({ id, name, path }) => ({ id, name, path }))
+        : [];
+      const children = (await summaries(sql`fo.parent_id = ${folder.id}`)).map(strip);
+      return { folder: strip(folder), ancestors: [TOP, ...ancestors], children };
     },
   };
 }

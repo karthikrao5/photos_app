@@ -3,7 +3,9 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import path from 'node:path';
 import pg from 'pg';
 import { createDb } from '../../src/db/client.ts';
+import { loadConfig, storageSettings } from '../../src/config.ts';
 import { ensureAppRole } from '../../src/db/roles.ts';
+import { initBuckets } from '../../src/storage/blob-store.ts';
 import {
   APP_ROLE,
   APP_ROLE_PASSWORD,
@@ -24,7 +26,7 @@ import {
 export default async function setup({
   provide,
 }: {
-  provide: (k: 'testDatabaseUrl' | 'appTestDatabaseUrl', v: string) => void;
+  provide: (k: 'testDatabaseUrl' | 'appTestDatabaseUrl' | 'testS3', v: string) => void;
 }) {
   for (const f of ['.env.local', '.env.development']) {
     if (!process.env.DATABASE_ADMIN_URL && existsSync(f)) process.loadEnvFile(f);
@@ -69,6 +71,13 @@ export default async function setup({
      on conflict do nothing`,
     [TEST_LIBRARY_ID, OTHER_LIBRARY_ID, TEST_ACCOUNT_ID],
   );
+  // Every approved library has an upload source (ADR-0012, D12.1); folder sources are made by
+  // the library fixture, under a temporary photos root.
+  await pool.query(
+    `insert into sources (library_id, kind, name) values ($1, 'upload', 'Uploads'), ($2, 'upload', 'Uploads')
+     on conflict do nothing`,
+    [TEST_LIBRARY_ID, OTHER_LIBRARY_ID],
+  );
   await pool.query(`alter database "${testDb}" set app.library_id to '${TEST_LIBRARY_ID}'`);
   await pool.query(`alter database "${testDb}" set app.account_id to '${TEST_ACCOUNT_ID}'`);
   // ...but the app role, like in production, starts with no library or account: only a scope
@@ -81,11 +90,23 @@ export default async function setup({
   appUrl.username = APP_ROLE;
   appUrl.password = APP_ROLE_PASSWORD;
   provide('appTestDatabaseUrl', appUrl.toString());
+
+  // Object storage: the dev SeaweedFS from `pnpm db:up`, in test buckets.
+  const s3 = { ...storageSettings(loadConfig(process.env)), bucket: 'photos-test' };
+  const backups = { ...s3, bucket: 'photos-test-backups' };
+  try {
+    await initBuckets(s3, backups);
+  } catch (err) {
+    throw new Error(`Cannot reach object storage (run \`pnpm db:up\`): ${(err as Error).message}`);
+  }
+  provide('testS3', JSON.stringify({ main: s3, backups }));
 }
 
 declare module 'vitest' {
   export interface ProvidedContext {
     testDatabaseUrl: string;
     appTestDatabaseUrl: string;
+    /** JSON: { main, backups } S3 settings for the test buckets. */
+    testS3: string;
   }
 }

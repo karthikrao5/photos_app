@@ -2,15 +2,19 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { collectStatus, type SystemChecks, WORKER_STALE_AFTER_MS } from '../src/system/checks.ts';
 import { buildTestApp } from './helpers.ts';
 
-const config = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' };
+const config = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos' };
 const now = new Date('2026-12-08T12:00:00Z');
 
 function fakeChecks(overrides: Partial<SystemChecks> = {}): SystemChecks {
   return {
     database: async () => ({ status: 'ok', latencyMs: 1 }),
     workerHeartbeat: async () => new Date(now.getTime() - 30_000),
-    pathAccess: async (p) => ({ readable: true, writable: p === config.DATA_DIR }),
+    pathAccess: async () => ({ readable: true, writable: false }),
     backup: async () => ({ state: 'ok', lastSuccessAt: new Date(now.getTime() - 3600_000) }),
+    storage: async () => [
+      { name: 'photos', reachable: true },
+      { name: 'photos-backups', reachable: true },
+    ],
     ...overrides,
   };
 }
@@ -34,12 +38,7 @@ describe('collectStatus', () => {
 
   it('flags an unavailable source without failing the app', async () => {
     const s = await collectStatus(
-      fakeChecks({
-        pathAccess: async (p) =>
-          p === config.DATA_DIR
-            ? { readable: true, writable: true }
-            : { readable: false, writable: false },
-      }),
+      fakeChecks({ pathAccess: async () => ({ readable: false, writable: false }) }),
       config,
       now,
     );

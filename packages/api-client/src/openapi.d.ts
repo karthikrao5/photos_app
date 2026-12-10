@@ -515,6 +515,11 @@ export interface paths {
                             processing: "ok" | "stopped";
                             /** Format: date-time */
                             workerLastSeenAt: string | null;
+                            uploadsFailed: number;
+                            usage: {
+                                usedBytes: number;
+                                quotaBytes: number | null;
+                            } | null;
                         };
                     };
                 };
@@ -611,7 +616,7 @@ export interface paths {
                         "application/json": {
                             error: string;
                             message: string;
-                            activeId: string;
+                            activeId?: string;
                         };
                     };
                 };
@@ -965,6 +970,101 @@ export interface paths {
                         "application/json": {
                             /** @enum {boolean} */
                             ok: true;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Uploads that failed processing, and videos kept but not shown */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            failed: {
+                                /** Format: uuid */
+                                id: string;
+                                path: string;
+                                error: string | null;
+                                attempts: number;
+                                /** Format: date-time */
+                                createdAt: string;
+                            }[];
+                            videos: {
+                                count: number;
+                                bytes: number;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/uploads/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Process failed uploads again (all, or one by id); the originals were kept */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            queued: number;
                         };
                     };
                 };
@@ -2466,7 +2566,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A folder (the photos folder itself if no id) with its path and child folders (D5.2) */
+        /** A folder with its path and child folders; with no id, the top level: one folder per source (D5.2, D12.1) */
         get: {
             parameters: {
                 query?: {

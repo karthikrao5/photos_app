@@ -31,8 +31,48 @@ const Env = z.object({
     .string()
     .optional()
     .transform((v) => (v ? v : undefined)),
-  /** App-owned storage for generated data (thumbnails, previews, caches). Disposable (ADR-0007, D7.2). */
-  DATA_DIR: z.string().min(1).default('/data'),
+  /**
+   * Object storage (ADR-0012, D12.5): everything the app keeps that isn't in the database.
+   * Any S3-compatible service; the endpoint is empty for AWS itself. Nothing goes on server disk.
+   */
+  S3_ENDPOINT: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  S3_REGION: z.string().min(1).default('us-east-1'),
+  S3_BUCKET: z.string().min(1).default('photos'),
+  S3_ACCESS_KEY_ID: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  S3_SECRET_ACCESS_KEY: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  /** Path-style addressing (bucket in the path), which most self-hosted stores need. */
+  S3_FORCE_PATH_STYLE: z.stringbool().default(false),
+  /** Database backups go to a separate bucket (D12.7); the rest defaults to the main settings. */
+  BACKUP_S3_BUCKET: z.string().min(1).default('photos-backups'),
+  BACKUP_S3_ENDPOINT: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  BACKUP_S3_REGION: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  BACKUP_S3_ACCESS_KEY_ID: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  BACKUP_S3_SECRET_ACCESS_KEY: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  BACKUP_S3_FORCE_PATH_STYLE: z
+    .string()
+    .optional()
+    .transform((v) => (v ? ['true', '1', 'yes', 'on'].includes(v.toLowerCase()) : undefined)),
   /**
    * The identity provider every account signs in through (ADR-0011, D11.1): any OpenID Connect
    * provider. Required by the API; the worker, migrate step and server commands don't use it.
@@ -83,8 +123,6 @@ const Env = z.object({
    * secure cookies). Defaults to private networks, where Caddy / an Ingress controller run.
    */
   TRUST_PROXY: z.string().default('loopback,linklocal,uniquelocal'),
-  /** Backups (ADR-0007, D7.1): a folder separate from the database's own storage. */
-  BACKUP_DIR: z.string().min(1).default('/backups'),
   BACKUP_SCHEDULE: z.string().min(1).default('0 3 * * *'),
   BACKUP_RETENTION_DAYS: z.coerce.number().int().min(1).default(14),
   /** Timezone for the backup schedule. */
@@ -133,6 +171,39 @@ export function signInSettings(config: Config) {
     clientId: config.OIDC_CLIENT_ID!,
     clientSecret: config.OIDC_CLIENT_SECRET!,
     publicUrl: config.PUBLIC_URL!,
+  };
+}
+
+export interface S3Settings {
+  endpoint?: string;
+  region: string;
+  bucket: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  forcePathStyle: boolean;
+}
+
+/** The main bucket: originals, generated images and upload staging. */
+export function storageSettings(c: Config): S3Settings {
+  return {
+    endpoint: c.S3_ENDPOINT,
+    region: c.S3_REGION,
+    bucket: c.S3_BUCKET,
+    accessKeyId: c.S3_ACCESS_KEY_ID,
+    secretAccessKey: c.S3_SECRET_ACCESS_KEY,
+    forcePathStyle: c.S3_FORCE_PATH_STYLE,
+  };
+}
+
+/** The backup bucket; unset settings fall back to the main ones (D12.7). */
+export function backupStorageSettings(c: Config): S3Settings {
+  return {
+    endpoint: c.BACKUP_S3_ENDPOINT ?? c.S3_ENDPOINT,
+    region: c.BACKUP_S3_REGION ?? c.S3_REGION,
+    bucket: c.BACKUP_S3_BUCKET,
+    accessKeyId: c.BACKUP_S3_ACCESS_KEY_ID ?? c.S3_ACCESS_KEY_ID,
+    secretAccessKey: c.BACKUP_S3_SECRET_ACCESS_KEY ?? c.S3_SECRET_ACCESS_KEY,
+    forcePathStyle: c.BACKUP_S3_FORCE_PATH_STYLE ?? c.S3_FORCE_PATH_STYLE,
   };
 }
 

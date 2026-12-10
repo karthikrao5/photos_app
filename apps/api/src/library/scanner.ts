@@ -2,23 +2,17 @@ import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import {
-  extractedMetadata,
-  fileEvents,
-  files,
-  folders,
-  items,
-  scanEntries,
-  scanRuns,
-} from '../db/schema.ts';
+import { fileEvents, files, folders, scanEntries, scanRuns } from '../db/schema.ts';
 import { refreshEffective } from './effective.ts';
 import { refreshSearchText } from './search-index.ts';
-import { EMPTY_EXTRACTED, type Extracted, type MetadataReader } from './extract.ts';
+import type { Extracted, MetadataReader } from './extract.ts';
+import { addFile, upsertExtracted } from './ingest.ts';
 import { classifyByName, type ImageFormat, sniffFormat } from './formats.ts';
 import { isSkippedName, type Source } from './source.ts';
 
 /**
- * Manual, resumable scan of the photos folder (ADR-0002, D2.3–D2.4).
+ * Manual, resumable scan of a library's folder source (ADR-0002 D2.3–D2.4, ADR-0012 D12.1).
+ * Everything here is limited to that source: uploads are never marked missing or moved.
  *
  * Phases, each recorded in scan_runs.phase so a paused or crashed scan picks up where it stopped:
  *   check     – the folder must be readable; an empty folder with known files aborts (safety)
@@ -31,6 +25,8 @@ import { isSkippedName, type Source } from './source.ts';
 export interface ScanDeps {
   db: Db;
   source: Source;
+  /** The folder source's id. */
+  sourceId: string;
   metadata: MetadataReader;
   defaultZone: string;
   concurrency: number;
@@ -151,7 +147,7 @@ export async function runScan(deps: ScanDeps, runId: string): Promise<void> {
 
 // --- check ----------------------------------------------------------------------------------
 
-async function checkSource({ db, source }: ScanDeps) {
+async function checkSource({ db, source, sourceId }: ScanDeps) {
   if (!(await source.isAvailable())) {
     throw new ScanAborted(
       'The photos folder is unavailable (not mounted or not readable). Nothing was changed.',
@@ -165,7 +161,10 @@ async function checkSource({ db, source }: ScanDeps) {
     }
   }
   if (visible === 0) {
-    const [known] = await db.select({ n: sql<number>`count(*)::int` }).from(files);
+    const [known] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(files)
+      .where(eq(files.sourceId, sourceId));
     if ((known?.n ?? 0) > 0) {
       // An unmounted share often looks like an empty folder. Marking everything missing would
       // bury the library in false alarms, so refuse instead.
@@ -179,7 +178,7 @@ async function checkSource({ db, source }: ScanDeps) {
 // --- discover -------------------------------------------------------------------------------
 
 async function discover(deps: ScanDeps, runId: string, checkpoint: () => Promise<void>) {
-  const { db, source } = deps;
+  const { db, source, sourceId } = deps;
   const ignored = { video: 0, raw: 0, other: 0 };
   let buffer: { runId: string; path: string; size: number; mtimeMs: number }[] = [];
   const flush = async () => {
@@ -191,9 +190,16 @@ async function discover(deps: ScanDeps, runId: string, checkpoint: () => Promise
   const walk = async (rel: string, parentId: string | null, depth: number) => {
     const [folder] = await db
       .insert(folders)
-      .values({ path: rel, parentId, name: rel ? nameOf(rel) : '', depth, lastSeenScanId: runId })
+      .values({
+        sourceId,
+        path: rel,
+        parentId,
+        name: rel ? nameOf(rel) : '',
+        depth,
+        lastSeenScanId: runId,
+      })
       .onConflictDoUpdate({
-        target: [folders.libraryId, folders.path],
+        target: [folders.sourceId, folders.path],
         set: { parentId, depth, lastSeenScanId: runId },
       })
       .returning({ id: folders.id });
@@ -249,14 +255,15 @@ async function hashOne(source: Source, metadata: MetadataReader, rel: string): P
 }
 
 async function hashEntries(deps: ScanDeps, runId: string, checkpoint: () => Promise<void>) {
-  const { db, source } = deps;
+  const { db, source, sourceId } = deps;
   // Unchanged files (same path, size and mtime as last time) are not read again. This is also
   // what makes a resumed scan skip finished work.
   await db.execute(sql`
     update scan_entries e set state = 'unchanged', content_hash = f.content_hash, format = f.format
     from files f
     where e.run_id = ${runId} and e.state = 'pending'
-      and f.path = e.path and f.size = e.size and f.mtime_ms = e.mtime_ms`);
+      and f.source_id = ${sourceId} and f.path = e.path
+      and f.size = e.size and f.mtime_ms = e.mtime_ms`);
 
   for (;;) {
     const batch = await db
@@ -297,32 +304,8 @@ async function hashEntries(deps: ScanDeps, runId: string, checkpoint: () => Prom
 
 // --- reconcile ------------------------------------------------------------------------------
 
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
-
-async function upsertExtracted(tx: Tx, fileId: string, ex: Extracted | null) {
-  const v = { ...EMPTY_EXTRACTED, ...(ex ?? {}) };
-  const values = {
-    takenLocal: v.takenLocal,
-    takenOffsetMinutes: v.takenOffsetMinutes,
-    lat: v.lat,
-    lon: v.lon,
-    make: v.make,
-    model: v.model,
-    lens: v.lens,
-    width: v.width,
-    height: v.height,
-    orientation: v.orientation,
-    raw: v.raw,
-    extractedAt: new Date(),
-  };
-  await tx
-    .insert(extractedMetadata)
-    .values({ fileId, ...values })
-    .onConflictDoUpdate({ target: extractedMetadata.fileId, set: values });
-}
-
 async function reconcile(deps: ScanDeps, runId: string, checkpoint: () => Promise<void>) {
-  const { db } = deps;
+  const { db, sourceId } = deps;
   const counters: Required<Omit<ScanCounters, 'ignored'>> = {
     new: 0,
     changed: 0,
@@ -337,9 +320,10 @@ async function reconcile(deps: ScanDeps, runId: string, checkpoint: () => Promis
   await db.execute(sql`
     with seen as (
       update files f set last_seen_scan_id = ${runId}, folder_id = fo.id
-      from scan_entries e left join folders fo on fo.path = regexp_replace(e.path, '/?[^/]*$', '')
+      from scan_entries e left join folders fo
+        on fo.source_id = ${sourceId} and fo.path = regexp_replace(e.path, '/?[^/]*$', '')
       where e.run_id = ${runId} and e.state = 'unchanged' and e.reconciled = false
-        and f.path = e.path and f.missing_since is null
+        and f.source_id = ${sourceId} and f.path = e.path and f.missing_since is null
       returning e.path)
     update scan_entries e set reconciled = true from seen
     where e.run_id = ${runId} and e.path = seen.path`);
@@ -361,12 +345,20 @@ async function reconcile(deps: ScanDeps, runId: string, checkpoint: () => Promis
 
     await db.transaction(async (tx) => {
       const paths = batch.map((e) => e.path);
-      const existingRows = await tx.select().from(files).where(inArray(files.path, paths));
+      const existingRows = await tx
+        .select()
+        .from(files)
+        .where(and(eq(files.sourceId, sourceId), inArray(files.path, paths)));
       const existing = new Map(existingRows.map((f) => [f.path, f]));
       const folderRows = await tx
         .select({ id: folders.id, path: folders.path })
         .from(folders)
-        .where(inArray(folders.path, [...new Set(paths.map(dirOf))]));
+        .where(
+          and(
+            eq(folders.sourceId, sourceId),
+            inArray(folders.path, [...new Set(paths.map(dirOf))]),
+          ),
+        );
       const folderId = new Map(folderRows.map((f) => [f.path, f.id]));
       const now = new Date();
 
@@ -442,6 +434,7 @@ async function reconcile(deps: ScanDeps, runId: string, checkpoint: () => Promis
             .from(files)
             .where(
               and(
+                eq(files.sourceId, sourceId),
                 eq(files.contentHash, e.contentHash!),
                 sql`(${files.missingSince} is not null or not exists (
                   select 1 from scan_entries s where s.run_id = ${runId} and s.path = ${files.path}))`,
@@ -473,68 +466,19 @@ async function reconcile(deps: ScanDeps, runId: string, checkpoint: () => Promis
             counters[kind]++;
             affected.add(gone.itemId);
           } else {
-            const [twin] = await tx
-              .select({ itemId: files.itemId })
-              .from(files)
-              .where(eq(files.contentHash, e.contentHash!))
-              .limit(1);
-            if (twin) {
-              // Same content at another path: one item, another file (D2.4, D2.5).
-              const [f] = await tx
-                .insert(files)
-                .values({
-                  itemId: twin.itemId,
-                  role: 'duplicate',
-                  path: e.path,
-                  folderId: fid,
-                  size: e.size,
-                  mtimeMs: e.mtimeMs,
-                  contentHash: e.contentHash!,
-                  format: e.format!,
-                  lastSeenScanId: runId,
-                })
-                .returning({ id: files.id });
-              await upsertExtracted(tx, f!.id, extracted);
-              await tx.insert(fileEvents).values({
-                itemId: twin.itemId,
-                fileId: f!.id,
-                kind: 'duplicate',
-                scanId: runId,
-                details: { path: e.path },
-              });
-              counters.duplicate++;
-            } else {
-              // New photo: a new item in the Inbox (D4.1).
-              const [item] = await tx
-                .insert(items)
-                .values({ inbox: true })
-                .returning({ id: items.id });
-              const [f] = await tx
-                .insert(files)
-                .values({
-                  itemId: item!.id,
-                  role: 'primary',
-                  path: e.path,
-                  folderId: fid,
-                  size: e.size,
-                  mtimeMs: e.mtimeMs,
-                  contentHash: e.contentHash!,
-                  format: e.format!,
-                  lastSeenScanId: runId,
-                })
-                .returning({ id: files.id });
-              await tx.update(items).set({ primaryFileId: f!.id }).where(eq(items.id, item!.id));
-              await upsertExtracted(tx, f!.id, extracted);
-              await tx.insert(fileEvents).values({
-                itemId: item!.id,
-                fileId: f!.id,
-                kind: 'added',
-                scanId: runId,
-                details: { path: e.path },
-              });
-              counters.new++;
-              affected.add(item!.id);
-            }
+            const added = await addFile(tx, {
+              sourceId,
+              path: e.path,
+              folderId: fid,
+              size: e.size,
+              mtimeMs: e.mtimeMs,
+              contentHash: e.contentHash!,
+              format: e.format!,
+              extracted,
+              scanId: runId,
+            });
+            counters[added.kind]++;
+            if (added.kind === 'new') affected.add(added.itemId);
           }
         }
         await tx
@@ -552,7 +496,8 @@ async function reconcile(deps: ScanDeps, runId: string, checkpoint: () => Promis
   await db.transaction(async (tx) => {
     const gone = await tx.execute<{ id: string; item_id: string; path: string }>(sql`
       update files set missing_since = now()
-      where last_seen_scan_id is distinct from ${runId} and missing_since is null
+      where source_id = ${sourceId}
+        and last_seen_scan_id is distinct from ${runId} and missing_since is null
       returning id, item_id, path`);
     for (const f of gone.rows) {
       await tx.insert(fileEvents).values({
@@ -586,7 +531,9 @@ async function reconcile(deps: ScanDeps, runId: string, checkpoint: () => Promis
       where m.item_id = i.id and i.missing is distinct from m.all_missing`);
 
     // Folders not found this scan are gone from the Folders view (D5.2: as of the last scan).
-    await tx.execute(sql`delete from folders where last_seen_scan_id is distinct from ${runId}`);
+    await tx.execute(
+      sql`delete from folders where source_id = ${sourceId} and last_seen_scan_id is distinct from ${runId}`,
+    );
   });
   await addCounters(db, runId, counters);
   await refreshEffective(db, [...affected], deps.defaultZone);

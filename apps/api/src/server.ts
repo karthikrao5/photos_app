@@ -7,7 +7,9 @@ import { createDuplicatesService, createMissingService } from './library/missing
 import { createBrowseApi } from './library/browse.ts';
 import { createCurationApi } from './library/curation.ts';
 import { getSettings } from './library/settings.ts';
-import { createSource } from './library/source.ts';
+import { createOriginals } from './library/originals.ts';
+import { createBlobStore } from './storage/blob-store.ts';
+import { sql } from 'drizzle-orm';
 import { createHmac } from 'node:crypto';
 import { createAccountStore } from './auth/accounts.ts';
 import { createOidc, parseParams } from './auth/oidc.ts';
@@ -15,9 +17,9 @@ import { createSessionStore } from './auth/sessions.ts';
 import { createMembersService, redeemLibraryInvite } from './library/members.ts';
 import { createInviteService, findInviteByCode } from './sharing/invites.ts';
 import { createLibrariesService } from './library/libraries.ts';
-import { libraryDataDir, libraryJob } from './jobs/library-jobs.ts';
+import { libraryJob } from './jobs/library-jobs.ts';
 import { scopedDb, withAccount, withLibrary } from './db/scope.ts';
-import { loadConfig, signInSettings } from './config.ts';
+import { loadConfig, signInSettings, storageSettings } from './config.ts';
 import { createDb } from './db/client.ts';
 import { createSystemChecks, WORKER_STALE_AFTER_MS } from './system/checks.ts';
 
@@ -34,11 +36,12 @@ const sessions = createSessionStore(db);
 const accounts = createAccountStore(pool, db);
 const libraries = createLibrariesService(lib);
 const checks = createSystemChecks(db);
-const dataDirFor = () => libraryDataDir(config.DATA_DIR);
+const blob = createBlobStore(storageSettings(config));
+const originals = createOriginals(lib, blob, config.PHOTOS_SOURCE_DIR);
 const browse = createBrowseApi(
   lib,
-  createSource(config.PHOTOS_SOURCE_DIR),
-  dataDirFor,
+  originals,
+  blob,
   async () => (await getSettings(lib, config.TZ)).defaultTimeZone,
 );
 const invites = createInviteService(lib);
@@ -46,16 +49,28 @@ const invites = createInviteService(lib);
 const app = await buildApp({
   inLibrary: (libraryId, accountId, fn) => withLibrary(pool, libraryId, accountId, fn),
   libraries,
-  async libraryHealth() {
-    const [folder, beat] = await Promise.all([
-      checks.pathAccess(config.PHOTOS_SOURCE_DIR),
+  async libraryHealth(role) {
+    const [folder, beat, counts] = await Promise.all([
+      originals.folder(),
       checks.workerHeartbeat(),
+      lib
+        .execute<{ failed: number; used: number; quota: number | null }>(
+          sql`select (select count(*)::int from uploads where status = 'failed') as failed,
+                l.used_bytes::float8 as used, l.quota_bytes::float8 as quota
+              from libraries l where l.id = current_setting('app.library_id')::uuid`,
+        )
+        .then((r) => r.rows[0]),
     ]);
     const running = beat !== null && Date.now() - beat.getTime() <= WORKER_STALE_AFTER_MS;
     return {
-      folderReadable: folder.readable,
+      folderReadable: folder ? await folder.source.isAvailable() : null,
       processing: running ? 'ok' : 'stopped',
       workerLastSeenAt: beat?.toISOString() ?? null,
+      uploadsFailed: counts?.failed ?? 0,
+      usage:
+        role === 'viewer'
+          ? null
+          : { usedBytes: counts?.used ?? 0, quotaBytes: counts?.quota ?? null },
     };
   },
   config,
@@ -80,7 +95,7 @@ const app = await buildApp({
     publicUrl: signIn.publicUrl,
     inAccount: (accountId, fn) => withAccount(pool, accountId, fn),
   },
-  library: createLibraryApi(lib, boss, dataDirFor),
+  library: createLibraryApi(lib, boss, blob),
   browse,
   curation: createCurationApi(lib, config.TZ),
   organize: {

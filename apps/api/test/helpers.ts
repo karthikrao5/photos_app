@@ -22,7 +22,7 @@ export function libUrl(url: string, libraryId = TEST_LIBRARY_ID): string {
   );
 }
 
-export const testConfig = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos', DATA_DIR: '/data' };
+export const testConfig = { APP_VERSION: 'test', PHOTOS_SOURCE_DIR: '/photos' };
 
 /**
  * In-memory accounts, identities, libraries and memberships, standing in for the Postgres
@@ -194,8 +194,9 @@ export function okChecks(): SystemChecks {
   return {
     database: async () => ({ status: 'ok', latencyMs: 1 }),
     workerHeartbeat: async () => new Date(),
-    pathAccess: async (p) => ({ readable: true, writable: p === testConfig.DATA_DIR }),
+    pathAccess: async () => ({ readable: true, writable: false }),
     backup: async () => ({ state: 'ok', lastSuccessAt: new Date() }),
+    storage: async () => [{ name: 'photos', reachable: true }],
   };
 }
 
@@ -210,6 +211,8 @@ export function unavailableLibraryApi(): LibraryApi {
     currentScan: no,
     stats: no,
     rebuildThumbnails: no,
+    uploads: no,
+    retryUploads: no,
   };
 }
 
@@ -274,6 +277,8 @@ export async function buildTestApp(
       folderReadable: true,
       processing: 'ok',
       workerLastSeenAt: new Date().toISOString(),
+      uploadsFailed: 0,
+      usage: null,
     }),
     config: testConfig,
     checks: okChecks(),

@@ -1,44 +1,36 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { open, readdir, rename, stat, unlink } from 'node:fs/promises';
-import path from 'node:path';
-import { Transform } from 'node:stream';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { PassThrough, Transform } from 'node:stream';
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { adminDatabaseUrl, type Config } from '../config.ts';
 import type { Db } from '../db/client.ts';
 import { backupRuns } from '../db/schema.ts';
+import { type BlobStore, keys } from '../storage/blob-store.ts';
 import { backupFileName, parseBackupFile } from './files.ts';
 import { pgDump, pgRestore } from './pg.ts';
 import { selectForDeletion } from './retention.ts';
 
-type BackupConfig = Pick<
-  Config,
-  'DATABASE_ADMIN_URL' | 'BACKUP_DIR' | 'BACKUP_RETENTION_DAYS' | 'PG_BIN_DIR'
->;
+type BackupConfig = Pick<Config, 'DATABASE_ADMIN_URL' | 'BACKUP_RETENTION_DAYS' | 'PG_BIN_DIR'>;
 export type BackupTrigger = 'scheduled' | 'manual' | 'initial';
 
-async function fsyncPath(p: string, flags = 'r') {
-  const fh = await open(p, flags);
-  try {
-    await fh.sync();
-  } finally {
-    await fh.close();
-  }
-}
-
 /**
- * One backup: pg_dump streamed to `<name>.partial` while hashing, fsync, rename into place,
- * then apply retention. Every attempt is recorded in backup_runs.
+ * One backup (ADR-0012, D12.7): pg_dump streamed into the backup bucket as `db/<name>` while
+ * hashing, then retention. The object only appears once the upload completes, so a failed run
+ * leaves nothing behind. Every attempt is recorded in backup_runs.
  */
-export async function runBackup(db: Db, config: BackupConfig, trigger: BackupTrigger) {
+export async function runBackup(
+  db: Db,
+  config: BackupConfig,
+  backups: BlobStore,
+  trigger: BackupTrigger,
+) {
   const started = new Date();
   const fileName = backupFileName(started);
   const [run] = await db
     .insert(backupRuns)
     .values({ trigger, startedAt: started, fileName })
     .returning();
-  const finalPath = path.join(config.BACKUP_DIR, fileName);
-  const partialPath = `${finalPath}.partial`;
 
   try {
     const hash = createHash('sha256');
@@ -50,20 +42,20 @@ export async function runBackup(db: Db, config: BackupConfig, trigger: BackupTri
         cb(null, chunk);
       },
     });
-    const out = createWriteStream(partialPath, { flags: 'wx' });
-    await Promise.all([
-      pgDump(adminDatabaseUrl(config), config.PG_BIN_DIR, tap),
-      new Promise<void>((resolve, reject) => {
-        tap.pipe(out);
-        out.on('finish', resolve);
-        out.on('error', reject);
-        tap.on('error', reject);
+    const body = new PassThrough();
+    tap.pipe(body);
+    const [, stored] = await Promise.all([
+      // A failed dump aborts the upload, so no partial dump is stored.
+      pgDump(adminDatabaseUrl(config), config.PG_BIN_DIR, tap).catch((err) => {
+        body.destroy(err as Error);
+        throw err;
+      }),
+      backups.putIfAbsent(keys.backup(fileName), body, {
+        contentType: 'application/octet-stream',
       }),
     ]);
+    if (stored === 'exists') throw new Error(`A backup named ${fileName} already exists`);
     if (size === 0) throw new Error('pg_dump produced no output');
-    await fsyncPath(partialPath, 'r+');
-    await rename(partialPath, finalPath);
-    await fsyncPath(config.BACKUP_DIR);
 
     const [done] = await db
       .update(backupRuns)
@@ -75,10 +67,9 @@ export async function runBackup(db: Db, config: BackupConfig, trigger: BackupTri
       })
       .where(eq(backupRuns.id, run!.id))
       .returning();
-    const pruned = await applyRetention(db, config);
+    const pruned = await applyRetention(db, config, backups);
     return { run: done!, pruned };
   } catch (err) {
-    await unlink(partialPath).catch(() => {});
     const [failed] = await db
       .update(backupRuns)
       .set({ status: 'failed', finishedAt: new Date(), error: describe(err) })
@@ -89,21 +80,26 @@ export async function runBackup(db: Db, config: BackupConfig, trigger: BackupTri
 }
 
 function describe(err: unknown): string {
-  const e = err as NodeJS.ErrnoException;
-  if (e.code === 'ENOENT' && e.path) return `Backup folder or tool not found: ${e.path}`;
-  if (e.code === 'EACCES' || e.code === 'EROFS')
-    return `Backup folder is not writable: ${e.path ?? ''}`;
+  const e = err as NodeJS.ErrnoException & { name?: string };
+  if (e.code === 'ENOENT' && e.path) return `Backup tool not found: ${e.path}`;
+  if (e.name === 'NoSuchBucket') return 'The backup bucket does not exist (run cli storage:init)';
   return e.message ?? String(err);
 }
 
+/** Deletes dumps older than the retention period from the backup bucket; nothing else. */
 export async function applyRetention(
   db: Db,
   config: BackupConfig,
+  backups: BlobStore,
   now = new Date(),
 ): Promise<string[]> {
-  const files = (await readdir(config.BACKUP_DIR)).map(parseBackupFile).filter((f) => f !== null);
+  const files = [];
+  for await (const o of backups.list('db/')) {
+    const f = parseBackupFile(o.key.slice('db/'.length));
+    if (f) files.push(f);
+  }
   const doomed = selectForDeletion(files, now, config.BACKUP_RETENTION_DAYS);
-  for (const f of doomed) await unlink(path.join(config.BACKUP_DIR, f.name));
+  for (const f of doomed) await backups.remove(keys.backup(f.name));
   const names = doomed.filter((f) => !f.partial).map((f) => f.name);
   if (names.length) {
     await db.update(backupRuns).set({ prunedAt: now }).where(inArray(backupRuns.fileName, names));
@@ -111,7 +107,6 @@ export async function applyRetention(
   return doomed.map((f) => f.name);
 }
 
-/** A worker that died mid-backup leaves a 'running' row; close it out on startup. */
 export async function failInterruptedRuns(
   db: Db,
   olderThan = new Date(Date.now() - 60 * 60 * 1000),
@@ -154,14 +149,28 @@ export async function isLibraryEmpty(db: Db): Promise<boolean> {
   return true;
 }
 
-/** Restores a backup file over the database (D7.1). Run migrations afterwards. */
+/**
+ * Restores a backup over the database (D7.1): a dump name in the backup bucket
+ * (`photos-<time>.dump`), or a path to a dump file. Run migrations afterwards.
+ */
 export async function restoreBackup(
   config: Pick<Config, 'DATABASE_ADMIN_URL' | 'PG_BIN_DIR'>,
-  file: string,
+  backups: BlobStore,
+  name: string,
 ) {
-  const info = await stat(file);
-  if (!info.isFile() || info.size === 0) throw new Error(`Not a backup file: ${file}`);
-  await pgRestore(adminDatabaseUrl(config), config.PG_BIN_DIR, createReadStream(file));
+  let input;
+  const bare = name.startsWith('db/') ? name.slice(3) : name;
+  if (parseBackupFile(bare) && !bare.endsWith('.partial')) {
+    if (!(await backups.head(keys.backup(bare)))) {
+      throw new Error(`No backup named ${bare} in bucket ${backups.bucket}`);
+    }
+    input = await backups.get(keys.backup(bare));
+  } else {
+    const info = await stat(name).catch(() => null);
+    if (!info?.isFile() || info.size === 0) throw new Error(`Not a backup: ${name}`);
+    input = createReadStream(name);
+  }
+  await pgRestore(adminDatabaseUrl(config), config.PG_BIN_DIR, input);
 }
 
 /**

@@ -52,6 +52,7 @@ describe('read-only guard (D2.1)', () => {
       'library/source.ts',
       'system/checks.ts', // access() checks only: readable, and that it is NOT writable
       'routes/system.ts', // type of the status config
+      'cli.ts', // libraries:attach-folder checks the folder through createSource
       'server.ts',
       'worker.ts',
     ]);
@@ -63,13 +64,46 @@ describe('read-only guard (D2.1)', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('the wiring only hands the photos folder to createSource and status checks', async () => {
-    for (const f of ['server.ts', 'worker.ts']) {
+  it('the wiring only hands the photos root to the read-only readers and status checks', async () => {
+    for (const f of ['server.ts', 'worker.ts', 'cli.ts']) {
       const code = await readFile(path.join(SRC, f), 'utf8');
       for (const line of code.split('\n').filter((l) => l.includes('PHOTOS_SOURCE_DIR'))) {
         expect(line, `${f}: ${line.trim()}`).toMatch(
-          /createSource\(config\.PHOTOS_SOURCE_DIR\)|checks\.pathAccess\(config\.PHOTOS_SOURCE_DIR\)/,
+          /createOriginals\(\w+, \w+, config\.PHOTOS_SOURCE_DIR\)|createSource\(path\.join\(config\.PHOTOS_SOURCE_DIR, rel\)\)|checks\.pathAccess\(config\.PHOTOS_SOURCE_DIR\)/,
         );
+      }
+    }
+  });
+});
+
+/**
+ * ADR-0012 D12.2: uploaded originals are never deleted or replaced. Only blob-store.ts talks to
+ * S3 directly, its remove() refuses anything outside staging/, derived/ and db/, and no caller
+ * passes it an original's key.
+ */
+describe('storage guard (D12.2)', () => {
+  it('only storage/blob-store.ts uses the S3 client', async () => {
+    const offenders: string[] = [];
+    for (const f of await sourceFiles()) {
+      if (rel(f) === 'storage/blob-store.ts') continue;
+      if (/@aws-sdk\//.test(await readFile(f, 'utf8'))) offenders.push(rel(f));
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('remove() only accepts removable prefixes, and nobody removes originals', async () => {
+    const store = await readFile(path.join(SRC, 'storage/blob-store.ts'), 'utf8');
+    expect(store).toMatch(/const REMOVABLE = \/\^\(staging\|derived\|db\)\\\/\/;/);
+    for (const f of await sourceFiles()) {
+      const code = await readFile(f, 'utf8');
+      for (const m of code.matchAll(/\.remove(?:Prefix)?\(([^)]*)\)/g)) {
+        expect(m[1], `${rel(f)}: ${m[0]}`).not.toMatch(/original/i);
+      }
+      // Every S3 write in blob-store.ts is conditional: none can replace an object.
+      if (rel(f) === 'storage/blob-store.ts') {
+        for (const m of code.matchAll(/new (PutObjectCommand|CopyObjectCommand)\(\{([^]*?)\}\)/g)) {
+          expect(m[2], m[1]).toMatch(/IfNoneMatch: '\*'/);
+        }
       }
     }
   });

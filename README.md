@@ -16,35 +16,38 @@ docs/                 ADRs, operations (restore, performance), search language, 
 ## Run with Docker Compose
 
 ```sh
-cp .env.example .env     # set PHOTOS_DIR, BACKUPS_DIR, the passwords, and the OIDC_* sign-in settings
+cp .env.example .env     # set PHOTOS_DIR, the passwords, the S3_* keys and the OIDC_* sign-in settings
 docker compose up -d --build
 ```
 
-Open http://localhost:8080 and create an account (see [Sign-in](#sign-in) for the identity provider settings). Ask for a library, then approve it with `docker compose exec api node dist/cli.js libraries:approve <id>`: `actions` lists waiting requests. After you sign in, the API docs are at http://localhost:8080/api/docs.
+Open http://localhost:8080 and create an account (see [Sign-in](#sign-in) for the identity provider settings). Ask for a library, then approve it with `docker compose exec api node dist/cli.js libraries:approve <id>`: `actions` lists waiting requests. To index photos already on the server, attach a folder under the photos root to the library: `libraries:attach-folder <id> <folder>` (`/` for the whole root). After you sign in, the API docs are at http://localhost:8080/api/docs.
 
-| Service   | Image         | Role                                                  |
-| --------- | ------------- | ----------------------------------------------------- |
-| `caddy`   | `caddy:2`     | Single entry point, optional automatic HTTPS          |
-| `web`     | `photos-web`  | Next.js standalone server                             |
-| `api`     | `photos-api`  | HTTP API (`node dist/server.js`)                      |
-| `worker`  | `photos-api`  | Background jobs (`node dist/worker.js`)               |
-| `migrate` | `photos-api`  | One-shot schema migration; api and worker wait for it |
-| `db`      | `postgres:18` | Bundled database (profile `db`)                       |
+| Service   | Image         | Role                                                     |
+| --------- | ------------- | -------------------------------------------------------- |
+| `caddy`   | `caddy:2`     | Single entry point, optional automatic HTTPS             |
+| `web`     | `photos-web`  | Next.js standalone server                                |
+| `api`     | `photos-api`  | HTTP API (`node dist/server.js`)                         |
+| `worker`  | `photos-api`  | Background jobs (`node dist/worker.js`)                  |
+| `migrate` | `photos-api`  | One-shot schema migration; api and worker wait for it    |
+| `db`      | `postgres:18` | Bundled database (profile `db`)                          |
+| `storage` | `seaweedfs`   | Bundled S3-compatible object storage (profile `storage`) |
 
-- **Originals** are bind-mounted read-only at `/photos` (ADR-0002, D2.1). `cli status` warns if the mount is writable, and every page shows a banner if it's unreachable. Files must be readable by uid 1000.
+- **Object storage** (ADR-0012, D12.5) holds everything the app keeps outside the database: uploaded originals, thumbnails and previews, and database backups (in their own bucket). The app containers have read-only filesystems and an in-memory `/tmp`. By default it's the bundled SeaweedFS, in the `storagedata` volume: **uploaded originals may exist nowhere else, so keep that volume on reliable disks and back it up.** For another S3-compatible service (AWS S3, Cloudflare R2, Backblaze B2, …), remove `storage` from `COMPOSE_PROFILES` and set `S3_ENDPOINT` (empty for AWS), `S3_REGION`, `S3_BUCKET`, the keys and `S3_FORCE_PATH_STYLE`; `BACKUP_S3_*` default to the same service with bucket `photos-backups`, and can point at another one. The migrate step creates the buckets with versioning on (`storage:init`).
+- **Indexed folders** (ADR-0012, D12.1) are bind-mounted read-only under `/photos` (ADR-0002, D2.1); point `PHOTOS_DIR` at an empty folder if you only upload. Each folder is attached to one library with `libraries:attach-folder`; its admins scan it from Settings. `cli status` warns if the mount is writable, and the library shows a banner if its folder is unreachable. Files must be readable by uid 1000.
+- **Uploads** (ADR-0012) are stored in object storage, then processed into the Inbox. Videos are kept and counted but not shown yet; other files are refused. Uploads that fail processing keep their original, show a banner, and can be retried in Settings. Storage use counts each uploaded original once per library, against the library's quota (`DEFAULT_LIBRARY_QUOTA`, `libraries:quota`); admins and editors see it in Settings, with a banner at 90%. Phone backup over WebDAV is described in its own section.
 - **Scanning** (ADR-0002): admins start a scan from Settings → Photos folder (or the empty library's home page). Scans are resumable (pause, resume, survive restarts), skip unchanged files, and handle moves, edits, duplicates and missing files without losing curation. JPEG, HEIC and PNG are indexed; other files are counted and ignored. If the folder looks unmounted (empty or unreadable), the scan refuses to run instead of marking everything missing.
 - **Browsing** (ADR-0005, D5.3): the home page is a timeline of the whole library by capture day, newest first, with undated photos last, a month/year scrubber, and a thumbnail size slider. The viewer steps with ← →, closes with Esc, shows info with `i`, swipes on phones, and loads the original only when asked. HEIC originals are shown as a converted JPEG.
 - **Curation** (ADR-0003, D4.4): press `i` in the viewer for the detail panel. Title, caption, tags, people, favorite, reject, date (exact or approximate: day, month, season, year, decade), time zone and location are editable in place. Overridden values show what the file says and can be reverted. Every change is recorded; recent changes can be undone from the toast or the item's history. Settings → Library sets the default time zone and which hemisphere's seasons to use.
 - **Inbox, triage, bulk edits, Trash** (ADR-0004): new photos land in the Inbox (count in the navigation) until curated or marked reviewed. _Start triage_ steps through them full screen: Space marks reviewed and moves on; F, X, T, P, C, U and `?` for the rest. Every grid supports selection (click the checkbox, Shift-click ranges, Ctrl/Cmd-click, Ctrl/Cmd-A, arrows) and a bulk action bar; large edits show progress while they run. All shortcuts: [docs/keyboard-shortcuts.md](docs/keyboard-shortcuts.md). Rejected photos are hidden everywhere unless _Show rejected_ is on. _Empty trash_ downloads the list of files to delete from your drive (set `PHOTOS_DIR_HOST` if your host path differs); the app never deletes originals.
-- **Albums and folders** (ADR-0005): albums are yours to make and order (select photos anywhere → _Add to album_; _Reorder_ to drag them; _Set as cover_). Adding, removing and moving photos can be undone. _Folders_ is a read-only mirror of your photos folder as of the last scan; a photo stored in two places shows in both folders but once in the timeline.
+- **Albums and folders** (ADR-0005): albums are yours to make and order (select photos anywhere → _Add to album_; _Reorder_ to drag them; _Set as cover_). Adding, removing and moving photos can be undone. _Folders_ is read-only: _Uploads_ and the library's folder (as of its last scan) at the top, real folder names below; a photo stored in two places shows in both folders but once in the timeline.
 - **Search** (ADR-0005, D5.4): one box in the top bar. Plain words match titles, captions, tags, people, albums and folders; filters like `tag:beach`, `album:"Japan 2024"`, `date:2024-06`, `fav`, `-person:Anna` become chips. Results are a normal grid for bulk edits, triage and albums. The full language is in [docs/search.md](docs/search.md).
 - **Missing items and duplicates** (D2.4, D2.5, D7.3): _Missing_ (in the navigation when anything is missing) lists photos no longer found on the drive, with their curated data; they relink if the files come back. _Forget_ permanently deletes them and is the only way curated data is removed. _Duplicates_ (at `/l/<library>/duplicates`) lists content stored at several paths, with Copy paths and Download list; the app never deletes files.
-- **Problems are flagged on every page:** a banner appears while the worker isn't running or the photos folder can't be read. An empty library shows _Scan now_ on the home page.
+- **Problems are flagged on every page:** a banner appears while the worker isn't running, the library's folder can't be read, uploads failed processing, or storage is nearly full. An empty library with a folder shows _Scan now_ on the home page.
 - **Scale** (ADR-0001, D1.2): built and measured for 100,000 photos. Results and how to rerun them: [docs/operations/performance.md](docs/operations/performance.md).
-- **Generated data** (thumbnails, previews) goes in the `appdata` volume at `/data`, which is safe to delete (ADR-0007, D7.2).
-- **Backups** (ADR-0007): the worker writes a `pg_dump` to `BACKUPS_DIR` daily, and once right after a fresh install. It keeps 14 days, plus always the newest 3. Backups are server commands only (ADR-0012, D12.7): `backup:status` shows the history, `backup:run` backs up now, and `status` reports failures. Restore steps: [docs/operations/restore.md](docs/operations/restore.md).
+- **Generated images** (thumbnails, previews) are under `derived/` in the main bucket, and can be deleted and rebuilt (ADR-0007, D7.2; Settings → Rebuild thumbnails).
+- **Backups** (ADR-0012, D12.7): the worker streams a `pg_dump` into the backup bucket daily, and once right after a fresh install. It keeps 14 days, plus always the newest 3. Backups are server commands only: `backup:status` shows the history, `backup:list` the dumps in the bucket, `backup:verify` checks one, `backup:run` backs up now, and `status` reports failures. Restore steps: [docs/operations/restore.md](docs/operations/restore.md).
 - **External Postgres:** remove `db` from `COMPOSE_PROFILES` and set `DATABASE_ADMIN_URL` (the table owner: migrations, server commands, backups) and `DATABASE_URL` (the app's own role, which row-level security applies to). The migrate step creates that role when `APP_DB_PASSWORD` is set; if you create it yourself, it must be `NOSUPERUSER NOBYPASSRLS`. Set `max_wal_size` to about 4 GB: bulk edits write a lot of WAL at once.
-- **Deploying the backend separately:** the `photos-api` image needs `DATABASE_URL` and `DATABASE_ADMIN_URL` (the API itself only uses `DATABASE_URL`), a read-only `/photos` mount and a writable `/data`. The worker also needs a writable `/backups`. Run `dist/migrate.js` once per release (a k8s Job or init container), then any number of `api` and `worker` replicas. Route `/api/*` to the API (port 3001) and everything else to `web` (port 3000), with `API_INTERNAL_URL` pointing at the API.
+- **Deploying the backend separately:** the `photos-api` image needs `DATABASE_URL` and `DATABASE_ADMIN_URL` (the API itself only uses `DATABASE_URL`), the `S3_*` settings, and a read-only `/photos` mount if any folder is indexed. It writes nothing to its filesystem: run it read-only, with an in-memory `/tmp` (512 MB). Run `dist/migrate.js` and `dist/cli.js storage:init` once per release (a k8s Job or init container), then any number of `api` and `worker` replicas. Route `/api/*` to the API (port 3001) and everything else to `web` (port 3000), with `API_INTERNAL_URL` pointing at the API.
 - **Probes:** `GET /api/health` (liveness) and `GET /api/ready` (database reachable) are public. Every other route needs a signed-in account, and library routes a role in that library.
 
 ## Sign-in
@@ -60,15 +63,17 @@ Decisions are in [ADR-0010](docs/adr/0010-multi-user-service-and-library-tenancy
 - **Members** (ADR-0013): admins invite people from Settings → Members with a code or a `/join/<code>` link, choosing the role (viewer, editor or admin), how long it lasts (7 days by default) and how many times it can be used (once by default). Opening the link signs the person up or in and joins them. Admins change roles and remove members; a library always keeps at least one admin. Anyone can leave a library from their account page.
 - **Server commands** (`docker compose exec api node dist/cli.js <command>`), for whoever runs the server; none of them shows a library's contents:
 
-  | Command                                                      | Does                                                              |
-  | ------------------------------------------------------------ | ----------------------------------------------------------------- |
-  | `actions [--all]`                                            | Lists requests waiting for you (new libraries)                    |
-  | `libraries:approve <id>` / `libraries:decline <id>`          | Opens a requested library, or deletes the request                 |
-  | `libraries:quota <id> <size\|unlimited>`                     | Changes a library's quota (`200GB`, `1TiB`)                       |
-  | `accounts:disable <email\|id>` / `accounts:enable`           | Blocks an account and ends its sessions, or lets it in again      |
-  | `accounts:relink <email\|id> --issuer <url> --subject <sub>` | Moves an account to a new identity (a new provider, a lost login) |
-  | `backup:run`, `backup:status`, `restore <file>`              | Backups (ADR-0012, D12.7)                                         |
-  | `status`                                                     | Database, worker, photos folder and backups                       |
+  | Command                                                                                | Does                                                              |
+  | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+  | `actions [--all]`                                                                      | Lists requests waiting for you (new libraries)                    |
+  | `libraries:approve <id>` / `libraries:decline <id>`                                    | Opens a requested library, or deletes the request                 |
+  | `libraries:quota <id> <size\|unlimited>`                                               | Changes a library's quota (`200GB`, `1TiB`)                       |
+  | `libraries:attach-folder <id> <folder>`                                                | Indexes a folder under the photos root in one library, read-only  |
+  | `accounts:disable <email\|id>` / `accounts:enable`                                     | Blocks an account and ends its sessions, or lets it in again      |
+  | `accounts:relink <email\|id> --issuer <url> --subject <sub>`                           | Moves an account to a new identity (a new provider, a lost login) |
+  | `backup:run`, `backup:status`, `backup:list`, `backup:verify <name>`, `restore <name>` | Backups (ADR-0012, D12.7)                                         |
+  | `storage:init`                                                                         | Creates the buckets (the migrate step runs it)                    |
+  | `status`                                                                               | Database, worker, photos root, object storage and backups         |
 
 - **Sessions** are stored in Postgres. A device stays signed in until it signs out, or after 30 days without use. The account menu has "Sign out all devices".
 - **Behind a proxy:** `TRUST_PROXY` (default: private networks) decides whose `X-Forwarded-*` headers are trusted. Those headers supply the client IP for rate limits and HTTPS detection for `Secure` cookies.
@@ -87,11 +92,11 @@ Decisions are in [ADR-0009](docs/adr/0009-owner-sign-in-and-share-invites.md) (D
 
 ## Development
 
-Requires Node 24 and pnpm (`corepack enable pnpm`), plus Docker for Postgres.
+Requires Node 24 and pnpm (`corepack enable pnpm`), plus Docker for Postgres and object storage.
 
 ```sh
 pnpm install
-pnpm db:up          # Postgres on localhost:5432 (compose project "photos-dev")
+pnpm db:up          # Postgres on localhost:5432, SeaweedFS on :8333 (compose project "photos-dev")
 pnpm db:migrate
 pnpm dev            # api :3001, worker, web :3000 (web proxies /api to the api)
 ```
@@ -104,7 +109,8 @@ Dev settings live in `apps/api/.env.development`. Override them in `apps/api/.en
 | `pnpm build`                               | Production builds                                                  |
 | `pnpm db:generate`                         | Generate a SQL migration from `apps/api/src/db/schema.ts`          |
 | `pnpm gen:api`                             | Re-export the OpenAPI spec and regenerate `@photos/api-client`     |
-| `pnpm db:down`                             | Stop and remove the dev database container (data volume is kept)   |
+| `pnpm db:down`                             | Stop and remove the dev containers (data volumes are kept)         |
+| `pnpm dev:upload [--library <id>] <file>…` | Feed files to the upload pipeline, as an upload would              |
 | `scripts/check.sh [--smoke]`               | Everything a chunk must pass; `--smoke` adds the Docker smoke test |
 | `SMOKE_PERF=1 scripts/smoke.sh`            | Smoke test plus the 100k seed, benchmarks and browser checks       |
 | `scripts/restore-drill.sh`                 | Back up, destroy the stack, restore on a fresh one, compare        |

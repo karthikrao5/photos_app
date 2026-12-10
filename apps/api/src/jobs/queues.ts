@@ -8,6 +8,7 @@ export const Queues = {
   scan: 'scan.run',
   derive: 'derive.generate',
   searchReindex: 'search.reindex',
+  ingestUpload: 'ingest.upload',
 } as const;
 
 type QueueName = (typeof Queues)[keyof typeof Queues];
@@ -28,6 +29,8 @@ const queueOptions: Record<QueueName, Omit<Queue, 'name'>> = {
   },
   [Queues.derive]: { retryLimit: 2, retryDelay: 30 },
   [Queues.searchReindex]: { retryLimit: 3, retryDelay: 30 },
+  // Failures are recorded on the upload and retried by an admin (ADR-0012, D12.4).
+  [Queues.ingestUpload]: { retryLimit: 0 },
 };
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {

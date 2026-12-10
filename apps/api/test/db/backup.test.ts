@@ -1,8 +1,5 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { TEST_ACCOUNT_ID } from './ids.ts';
 import { sql } from 'drizzle-orm';
@@ -18,6 +15,8 @@ import {
 } from '../../src/backups/service.ts';
 import { createDb } from '../../src/db/client.ts';
 import { backupRuns } from '../../src/db/schema.ts';
+import { createBlobStore, keys } from '../../src/storage/blob-store.ts';
+import { testS3 } from './storage.ts';
 
 /** Real pg_dump/pg_restore from PATH, else the dev-container wrappers next to this file. */
 function pgBinDir(): string {
@@ -33,11 +32,12 @@ function pgBinDir(): string {
 const DATABASE_URL = inject('testDatabaseUrl');
 const PG_BIN_DIR = pgBinDir();
 const { db, pool } = createDb(DATABASE_URL);
-let backupDir: string;
+/** A fresh prefix-free bucket per test would be slow; dumps are removed between tests instead. */
+const backups = createBlobStore(testS3().backups);
 
 beforeEach(async () => {
   await db.execute(sql`truncate sessions, app_meta, backup_runs, derivatives`);
-  backupDir = await mkdtemp(path.join(os.tmpdir(), 'photos-backups-'));
+  await backups.removePrefix('db/');
 });
 afterAll(async () => {
   await pool.end();
@@ -45,7 +45,6 @@ afterAll(async () => {
 
 const config = () => ({
   DATABASE_ADMIN_URL: DATABASE_URL,
-  BACKUP_DIR: backupDir,
   BACKUP_RETENTION_DAYS: 14,
   PG_BIN_DIR,
 });
@@ -68,18 +67,17 @@ describe('backup and restore (Postgres)', () => {
       sql`insert into sessions (token_hash, kind, account_id, expires_at) values ('abc', 'account', ${TEST_ACCOUNT_ID}, now() + interval '1 day')`,
     );
     await db.execute(sql`insert into app_meta (key, value) values ('k', '{"v": 1}')`);
-    // A generated image's record: its file lives in /data, outside the backup (D7.2).
+    // A generated image's record: the image is in object storage, outside the backup (D7.2).
     await db.execute(
       sql`insert into derivatives (content_hash, kind, status) values (repeat('a', 64), 'thumb', 'ready')`,
     );
 
-    const { run } = await runBackup(db, config(), 'manual');
+    const { run } = await runBackup(db, config(), backups, 'manual');
     expect(run.status, run.error ?? '').toBe('succeeded');
-    const file = path.join(backupDir, run.fileName!);
-    const bytes = await readFile(file);
+    // The dump is in the backup bucket, checksummed (ADR-0012, D12.7).
+    const bytes = await backups.getBuffer(keys.backup(run.fileName!));
     expect(run.sizeBytes).toBe(bytes.length);
     expect(run.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
-    expect((await readdir(backupDir)).filter((f) => f.endsWith('.partial'))).toEqual([]);
 
     // Restore onto a brand-new database, as on a fresh install.
     const target = new URL(DATABASE_URL);
@@ -97,7 +95,11 @@ describe('backup and restore (Postgres)', () => {
         migrationsFolder: path.resolve(import.meta.dirname, '../../drizzle'),
       });
       expect(await isLibraryEmpty(restored.db)).toBe(true);
-      await restoreBackup({ DATABASE_ADMIN_URL: target.toString(), PG_BIN_DIR }, file);
+      await restoreBackup(
+        { DATABASE_ADMIN_URL: target.toString(), PG_BIN_DIR },
+        backups,
+        run.fileName!,
+      );
       await migrate(restored.db, {
         migrationsFolder: path.resolve(import.meta.dirname, '../../drizzle'),
       });
@@ -114,28 +116,34 @@ describe('backup and restore (Postgres)', () => {
     }
   });
 
-  it('records a failure and leaves no partial file when the folder is missing', async () => {
+  it('records a failure and leaves no dump when the dump fails', async () => {
     const { run } = await runBackup(
       db,
-      { ...config(), BACKUP_DIR: path.join(backupDir, 'nope') },
+      { ...config(), PG_BIN_DIR: '/nonexistent' },
+      backups,
       'scheduled',
     );
     expect(run.status).toBe('failed');
     expect(run.error).toMatch(/not found|ENOENT/);
-    expect(await readdir(backupDir)).toEqual([]);
+    const left = [];
+    for await (const o of backups.list('db/')) left.push(o.key);
+    expect(left).toEqual([]);
   });
 
   it('applies retention after a successful backup, leaving foreign files alone', async () => {
     const start = Date.now();
     const old = (d: number) => backupFileName(new Date(start - d * 24 * 60 * 60 * 1000));
-    for (const d of [20, 30, 40, 50]) await writeFile(path.join(backupDir, old(d)), 'x');
-    await writeFile(path.join(backupDir, 'my-notes.txt'), 'keep me');
+    for (const d of [20, 30, 40, 50]) {
+      await backups.putIfAbsent(keys.backup(old(d)), Buffer.from('x'));
+    }
+    await backups.putIfAbsent('db/my-notes.txt', Buffer.from('keep me'));
 
-    const { run, pruned } = await runBackup(db, config(), 'scheduled');
+    const { run, pruned } = await runBackup(db, config(), backups, 'scheduled');
     expect(run.status, run.error ?? '').toBe('succeeded');
     // Newest 3 kept (today's plus 20 and 30 days old); 40 and 50 are past the window.
     expect(pruned.sort()).toEqual([old(40), old(50)].sort());
-    expect(existsSync(path.join(backupDir, 'my-notes.txt'))).toBe(true);
+    expect(await backups.head('db/my-notes.txt')).not.toBeNull();
+    await backups.remove('db/my-notes.txt');
   });
 
   it('closes out runs interrupted by a worker crash', async () => {
@@ -146,8 +154,4 @@ describe('backup and restore (Postgres)', () => {
     const [row] = await db.select().from(backupRuns);
     expect(row).toMatchObject({ status: 'failed', error: 'Interrupted (worker stopped)' });
   });
-});
-
-afterAll(async () => {
-  if (backupDir) await rm(backupDir, { recursive: true, force: true });
 });

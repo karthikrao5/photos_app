@@ -33,8 +33,7 @@ export const SystemStatusResponse = z.object({
   }),
   storage: z.object({
     status: CheckStatus,
-    path: z.string(),
-    writable: z.boolean(),
+    buckets: z.array(z.object({ name: z.string(), reachable: z.boolean() })),
   }),
   backup: z.object({
     status: CheckStatus,

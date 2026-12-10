@@ -30,7 +30,7 @@ beforeEach(async () => {
 });
 afterEach(() => lib.teardown());
 
-const browse = () => createBrowseApi(db, lib.source(), () => lib.dataDir);
+const browse = () => createBrowseApi(db, lib.originals, lib.blob);
 const order = async (albumId: string) =>
   (await browse().list({ view: 'album', albumId, showRejected: true }, 0, 1000)).items.map(
     (i) => i.id,
@@ -153,15 +153,21 @@ describe('folders (D5.2)', () => {
     await lib.photo('2024/c.jpg', 3);
     await lib.photo('root.jpg', 4);
     await lib.scan();
-    const root = (await folders.get())!;
-    expect(root.folder).toMatchObject({ path: '', itemCount: 1, folderCount: 1 });
+    // The top level lists the sources: here the library's folder, named after it (D12.1).
+    const top = (await folders.get())!;
+    expect(top.folder).toMatchObject({ id: '', name: 'Folders', folderCount: 1 });
+    expect(top.children.map((c) => [c.name, c.itemCount, c.folderCount])).toEqual([
+      ['Photos', 1, 1],
+    ]);
+    const root = (await folders.get(top.children[0]!.id))!;
+    expect(root.ancestors.map((a) => a.name)).toEqual(['Folders']);
     expect(root.children.map((c) => [c.name, c.itemCount, c.folderCount])).toEqual([
       ['2024', 1, 1],
     ]);
     const y = (await folders.get(root.children[0]!.id))!;
     const japan = (await folders.get(y.children[0]!.id))!;
     expect(japan.folder).toMatchObject({ name: 'Japan', itemCount: 2 });
-    expect(japan.ancestors.map((a) => a.path)).toEqual(['', '2024']);
+    expect(japan.ancestors.map((a) => a.name)).toEqual(['Folders', 'Photos', '2024']);
     const list = await browse().list({ view: 'folder', folderId: japan.folder.id }, 0, 100);
     expect(list.items.map((i) => i.id)).toEqual([
       await lib.itemAt('2024/Japan/a.jpg'),
@@ -173,8 +179,8 @@ describe('folders (D5.2)', () => {
     await lib.photo('one/a.jpg', 1, { taken: '2024:01:01 10:00:00' });
     await lib.photo('two/a-copy.jpg', 1, { taken: '2024:01:01 10:00:00' });
     await lib.scan();
-    const root = (await folders.get())!;
-    const [one, two] = root.children;
+    const top = (await folders.get())!;
+    const [one, two] = (await folders.get(top.children[0]!.id))!.children;
     const id = await lib.itemAt('one/a.jpg');
     for (const f of [one!, two!]) {
       const list = await browse().list({ view: 'folder', folderId: f.id }, 0, 10);

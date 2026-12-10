@@ -1,4 +1,5 @@
-# Full stack: Caddy -> web (Next.js) + api (Fastify) + worker (pg-boss), backed by PostgreSQL.
+# Full stack: Caddy -> web (Next.js) + api (Fastify) + worker (pg-boss), backed by PostgreSQL
+# and S3-compatible object storage. The app containers keep nothing on disk (ADR-0012, D12.5).
 # Configure with a .env file next to this one (see .env.example).
 
 name: photos
@@ -30,24 +31,51 @@ x-api-env: &api-env
   OIDC_SIGNUP_PARAMS: ${OIDC_SIGNUP_PARAMS:-screen_hint=signup}
   # The address people open the app at; the provider sends them back to it.
   PUBLIC_URL: ${PUBLIC_URL:-}
+  # Object storage (ADR-0012, D12.5): uploaded originals, generated images and database
+  # backups. Defaults to the bundled SeaweedFS ("storage"). To use another S3-compatible service
+  # (AWS S3, Cloudflare R2, Backblaze B2, ...), set these (and drop "storage" from
+  # COMPOSE_PROFILES). BACKUP_S3_* default to the same service, in its own bucket.
+  S3_ENDPOINT: ${S3_ENDPOINT-http://storage:8333}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_BUCKET: ${S3_BUCKET:-photos}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in .env}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in .env}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+  BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-photos-backups}
+  BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+  BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+  BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+  BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+  BACKUP_S3_FORCE_PATH_STYLE: ${BACKUP_S3_FORCE_PATH_STYLE:-}
   # Storage quota of each approved library, e.g. 200GB; empty means unlimited (D10.4).
   DEFAULT_LIBRARY_QUOTA: ${DEFAULT_LIBRARY_QUOTA:-}
   BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 3 * * *}
   BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
-  # Host path of the photos folder, used in the Empty trash file list (D4.6).
+  # Host path of the photos root, used in the Empty trash file list (D4.6).
   PHOTOS_DIR_HOST: ${PHOTOS_DIR_HOST:-${PHOTOS_DIR:-}}
   # Share invites and viewer pages (ADR-0009 D9.3–D9.5). Off by default; see the README.
   SHARING_ENABLED: ${SHARING_ENABLED:-false}
 
-x-app-volumes:
-  &app-volumes # Originals are mounted read-only: the app must never be able to modify them (ADR-0002, D2.1).
-  - ${PHOTOS_DIR:?set PHOTOS_DIR in .env to the folder holding your photos}:/photos:ro
-  - appdata:/data
+# Indexed folders live under the photos root, which is mounted read-only: the app must never be
+# able to modify them (ADR-0002, D2.1). Folders are attached to libraries with a server command.
+# Without one, point PHOTOS_DIR at an empty folder.
+x-app-volumes: &app-volumes
+  - ${PHOTOS_DIR:?set PHOTOS_DIR in .env to the photos root (an empty folder if you only upload)}:/photos:ro
+
+# Nothing is written to the container's filesystem; tools that need a file (metadata reading,
+# HEIC decoding) use an in-memory /tmp.
+x-read-only: &read-only
+  read_only: true
+  tmpfs:
+    - /tmp:size=512m
 
 x-depends-on-db: &depends-on-db
   db:
     condition: service_healthy
     required: false # absent when using an external database
+  storage:
+    condition: service_healthy
+    required: false # absent when using external object storage
 
 services:
   db:
@@ -70,15 +98,35 @@ services:
       timeout: 3s
       retries: 20
 
+  storage:
+    image: chrislusf/seaweedfs:4.57
+    profiles: [storage]
+    command: ['server', '-dir=/data', '-s3', '-s3.port=8333', '-master.volumeSizeLimitMB=1024']
+    restart: unless-stopped
+    environment:
+      # The S3 credentials the app uses; SeaweedFS refuses any others.
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+    volumes:
+      # Uploaded originals may exist nowhere else: keep this volume on reliable storage, and
+      # back it up (see the README, "Backups").
+      - storagedata:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
   migrate:
-    <<: *api-image
-    command: ['node', 'dist/migrate.js']
+    <<: [*api-image, *read-only]
+    # Applies migrations, then creates the buckets if needed (cli storage:init).
+    command: ['sh', '-c', 'node dist/migrate.js && node dist/cli.js storage:init']
     environment: *api-env
     restart: 'no'
     depends_on: *depends-on-db
 
   api:
-    <<: *api-image
+    <<: [*api-image, *read-only]
     restart: unless-stopped
     environment: *api-env
     volumes: *app-volumes
@@ -98,16 +146,11 @@ services:
       start_period: 5s
 
   worker:
-    <<: *api-image
+    <<: [*api-image, *read-only]
     command: ['node', '--enable-source-maps', 'dist/worker.js']
     restart: unless-stopped
     environment: *api-env
-    volumes:
-      - ${PHOTOS_DIR:?set PHOTOS_DIR in .env to the folder holding your photos}:/photos:ro
-      - appdata:/data
-      # Database backups (ADR-0007, D7.1): keep this outside Docker's volume storage, ideally on
-      # another disk or a NAS share. Must be writable by uid 1000.
-      - ${BACKUPS_DIR:?set BACKUPS_DIR in .env to a folder for database backups}:/backups
+    volumes: *app-volumes
     depends_on:
       <<: *depends-on-db
       migrate:
@@ -143,6 +186,6 @@ services:
 
 volumes:
   pgdata:
-  appdata:
+  storagedata:
   caddy_data:
   caddy_config:

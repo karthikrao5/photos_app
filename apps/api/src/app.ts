@@ -15,6 +15,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { type AuthOptions, registerAuth } from './auth/plugin.ts';
 import type { LibrariesService } from './library/libraries.ts';
+import type { MemberRole } from '@photos/shared';
 import { type LibraryHealth, libraryInfoRoutes, librariesRoutes } from './routes/libraries.ts';
 import { type InLibrary, scopeToInvite, scopeToLibrary } from './routes/scoping.ts';
 import type { BrowseApi } from './library/browse.ts';
@@ -32,7 +33,7 @@ export interface AppDeps extends SystemRoutesOptions {
   /** Runs a request in its library's scope (src/db/scope.ts): one connection, set to it. */
   inLibrary: InLibrary;
   libraries: LibrariesService;
-  libraryHealth: () => Promise<LibraryHealth>;
+  libraryHealth: (role: MemberRole) => Promise<LibraryHealth>;
   auth: AuthOptions;
   library: LibraryApi;
   browse: BrowseApi;

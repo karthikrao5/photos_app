@@ -129,15 +129,13 @@ export const albumRoutes: FastifyPluginAsyncZod<{ organize: OrganizeApi }> = asy
       schema: {
         tags: ['folders'],
         summary:
-          'A folder (the photos folder itself if no id) with its path and child folders (D5.2)',
+          'A folder with its path and child folders; with no id, the top level: one folder per source (D5.2, D12.1)',
         querystring: z.object({ id: z.uuid().optional() }),
         response: { 200: FolderResponse, 404: ErrorResponse },
       },
     },
     async (req, reply) =>
       (await folders.get(req.query.id)) ??
-      reply
-        .code(404)
-        .send({ error: 'not_found', message: 'No such folder. Has the library been scanned?' }),
+      reply.code(404).send({ error: 'not_found', message: 'No such folder.' }),
   );
 };

@@ -5,13 +5,24 @@ import { asc, eq, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
 import { createDb } from '../../src/db/client.ts';
-import { derivatives, fileEvents, files, folders, items, scanRuns } from '../../src/db/schema.ts';
+import {
+  derivatives,
+  fileEvents,
+  files,
+  folders,
+  items,
+  scanRuns,
+  sources,
+} from '../../src/db/schema.ts';
 import {
   DERIVATIVE_SPECS,
-  derivedPath,
   generateDerivatives,
   pendingDerivativeHashes,
 } from '../../src/library/derive.ts';
+import { createOriginals, type Originals } from '../../src/library/originals.ts';
+import { keys } from '../../src/storage/blob-store.ts';
+import { TEST_LIBRARY_ID } from './ids.ts';
+import { testStores } from './storage.ts';
 import { createMetadataReader } from '../../src/library/extract.ts';
 import { runScan, type ScanDeps } from '../../src/library/scanner.ts';
 import { createScanControl } from '../../src/library/scans.ts';
@@ -19,8 +30,10 @@ import { createSource, type Source } from '../../src/library/source.ts';
 
 const { db, pool } = createDb(inject('testDatabaseUrl'));
 const metadata = createMetadataReader(2);
+const { blob } = testStores();
 let root: string;
-let dataDir: string;
+let sourceId: string;
+let originals: Originals;
 
 afterAll(async () => {
   await metadata.close();
@@ -31,12 +44,18 @@ beforeEach(async () => {
     sql`truncate items, files, folders, extracted_metadata, scan_runs, scan_entries, file_events, derivatives cascade`,
   );
   root = await mkdtemp(path.join(os.tmpdir(), 'photos-src-'));
-  dataDir = await mkdtemp(path.join(os.tmpdir(), 'photos-data-'));
+  // The library's folder source is this temporary folder under the photos root os.tmpdir().
+  await db.execute(sql`delete from sources where kind = 'folder'`);
+  const [src] = await db
+    .insert(sources)
+    .values({ kind: 'folder', name: 'Photos', rootPath: path.basename(root) })
+    .returning({ id: sources.id });
+  sourceId = src!.id;
+  originals = createOriginals(db, blob, os.tmpdir());
 });
 afterEach(async () => {
   await chmod(root, 0o755).catch(() => {});
   await rm(root, { recursive: true, force: true });
-  await rm(dataDir, { recursive: true, force: true });
 });
 
 /** A small JPEG; `seed` changes the pixels, so different seeds have different content hashes. */
@@ -90,6 +109,7 @@ function deps(overrides: Partial<ScanDeps> = {}): ScanDeps {
   return {
     db,
     source: countingSource(),
+    sourceId,
     metadata,
     defaultZone: 'UTC',
     concurrency: 2,
@@ -328,7 +348,7 @@ describe('thumbnails and previews', () => {
     await photo('rotated.jpg', 1, { orientation: 6, gps: true, taken: '2024:01:01 00:00:00' });
     await scan();
     const [hash] = await pendingDerivativeHashes(db);
-    await generateDerivatives(db, createSource(root), dataDir, hash!);
+    await generateDerivatives(db, originals, blob, hash!);
 
     const rows = await db.select().from(derivatives).where(eq(derivatives.contentHash, hash!));
     expect(rows.map((r) => [r.kind, r.status]).sort()).toEqual([
@@ -336,7 +356,9 @@ describe('thumbnails and previews', () => {
       ['thumb', 'ready'],
     ]);
     for (const kind of Object.keys(DERIVATIVE_SPECS) as (keyof typeof DERIVATIVE_SPECS)[]) {
-      const meta = await sharp(derivedPath(dataDir, hash!, kind)).metadata();
+      const meta = await sharp(
+        await blob.getBuffer(keys.derived(TEST_LIBRARY_ID, hash!, kind)),
+      ).metadata();
       expect([meta.width, meta.height]).toEqual([20, 40]); // 40x20 rotated 90°
       expect(meta.exif).toBeUndefined();
       expect(meta.format).toBe('webp');
@@ -351,7 +373,7 @@ describe('thumbnails and previews', () => {
     const [hash] = await pendingDerivativeHashes(db);
     // Corrupt the file after indexing (keeps size, breaks the content).
     await writeFile(path.join(root, 'ok.jpg'), Buffer.alloc(800, 0));
-    await expect(generateDerivatives(db, createSource(root), dataDir, hash!)).rejects.toThrow();
+    await expect(generateDerivatives(db, originals, blob, hash!)).rejects.toThrow();
     const rows = await db.select().from(derivatives).where(eq(derivatives.contentHash, hash!));
     expect(rows.every((r) => r.status === 'failed' && r.error)).toBe(true);
   });

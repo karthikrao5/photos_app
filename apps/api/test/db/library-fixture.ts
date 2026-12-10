@@ -4,11 +4,13 @@ import path from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { Db } from '../../src/db/client.ts';
-import { files, scanRuns } from '../../src/db/schema.ts';
+import { files, scanRuns, sources } from '../../src/db/schema.ts';
 import { generateDerivatives, pendingDerivativeHashes } from '../../src/library/derive.ts';
 import type { MetadataReader } from '../../src/library/extract.ts';
 import { runScan } from '../../src/library/scanner.ts';
+import { createOriginals } from '../../src/library/originals.ts';
 import { createSource } from '../../src/library/source.ts';
+import { testStores } from './storage.ts';
 
 export interface PhotoExif {
   taken?: string;
@@ -18,21 +20,48 @@ export interface PhotoExif {
   model?: string;
 }
 
-/** A temporary photos folder plus helpers to fill it, scan it and generate thumbnails. */
+/**
+ * A temporary folder attached to the current library as its folder source (under the photos
+ * root os.tmpdir()), plus helpers to fill it, scan it and generate thumbnails into the test
+ * bucket.
+ */
 export function libraryFixture(db: Db, metadata: MetadataReader) {
+  const { blob } = testStores();
   const ctx = {
     root: '',
-    dataDir: '',
+    sourceId: '',
+    blob,
+    originals: createOriginals(db, blob, os.tmpdir()),
     async setup() {
       await db.execute(
-        sql`truncate items, files, folders, extracted_metadata, scan_runs, scan_entries, file_events, derivatives cascade`,
+        sql`truncate items, files, folders, extracted_metadata, scan_runs, scan_entries, file_events, derivatives, uploads cascade`,
       );
+      await ctx.attachFolder(db);
+    },
+    /**
+     * A new temporary folder, attached as the library's folder source. `owner` must be able to
+     * create sources (the app role can't); `libraryId` defaults to the connection's library.
+     */
+    async attachFolder(owner: Db, libraryId?: string) {
       ctx.root = await mkdtemp(path.join(os.tmpdir(), 'photos-src-'));
-      ctx.dataDir = await mkdtemp(path.join(os.tmpdir(), 'photos-data-'));
+      const lib = libraryId
+        ? sql`${libraryId}::uuid`
+        : sql`current_setting('app.library_id')::uuid`;
+      await owner.execute(sql`delete from sources where kind = 'folder' and library_id = ${lib}`);
+      const [src] = await owner
+        .insert(sources)
+        .values({
+          ...(libraryId ? { libraryId } : {}),
+          kind: 'folder',
+          name: 'Photos',
+          rootPath: path.basename(ctx.root),
+        })
+        .returning({ id: sources.id });
+      ctx.sourceId = src!.id;
+      ctx.originals = createOriginals(db, blob, os.tmpdir());
     },
     async teardown() {
       await rm(ctx.root, { recursive: true, force: true });
-      await rm(ctx.dataDir, { recursive: true, force: true });
     },
     /** A small JPEG whose content (and hash) depends on `seed`. */
     async photo(rel: string, seed: number, exif: PhotoExif = {}) {
@@ -66,7 +95,10 @@ export function libraryFixture(db: Db, metadata: MetadataReader) {
     source: () => createSource(ctx.root),
     async scan(defaultZone = 'UTC') {
       const [run] = await db.insert(scanRuns).values({}).returning();
-      await runScan({ db, source: ctx.source(), metadata, defaultZone, concurrency: 2 }, run!.id);
+      await runScan(
+        { db, source: ctx.source(), sourceId: ctx.sourceId, metadata, defaultZone, concurrency: 2 },
+        run!.id,
+      );
       return (await db.select().from(scanRuns).where(eq(scanRuns.id, run!.id)))[0]!;
     },
     /** Generates every queued (or not yet queued) thumbnail and preview. */
@@ -76,7 +108,7 @@ export function libraryFixture(db: Db, metadata: MetadataReader) {
         sql`select distinct content_hash from derivatives where status = 'pending'`,
       );
       for (const { content_hash } of pending.rows) {
-        await generateDerivatives(db, ctx.source(), ctx.dataDir, content_hash);
+        await generateDerivatives(db, ctx.originals, ctx.blob, content_hash);
       }
     },
     async itemAt(rel: string): Promise<string> {

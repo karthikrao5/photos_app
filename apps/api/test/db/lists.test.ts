@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
 import { createDb } from '../../src/db/client.ts';
@@ -26,7 +27,7 @@ afterEach(() => lib.teardown());
 
 async function app(photosDirHost?: string) {
   const { app, signInAs } = await buildTestApp({
-    browse: createBrowseApi(db, lib.source(), () => lib.dataDir),
+    browse: createBrowseApi(db, lib.originals, lib.blob),
     curation,
     photosDirHost,
   });
@@ -157,7 +158,11 @@ describe('Empty trash (D4.6)', () => {
     expect(res.headers['content-disposition']).toMatch(
       /attachment; filename="trash-paths-\d{4}-\d{2}-\d{2}\.txt"/,
     );
-    expect(res.body).toBe('/volume1/photos/copies/trashed-copy.jpg\n/volume1/photos/trashed.jpg\n');
+    // Paths are under the photos root, where the library's folder is attached.
+    const dir = path.basename(lib.root);
+    expect(res.body).toBe(
+      `/volume1/photos/${dir}/copies/trashed-copy.jpg\n/volume1/photos/${dir}/trashed.jpg\n`,
+    );
     const trash = await get('/api/lists/trash');
     expect(trash.items[0]).toMatchObject({ id: id.trashed, trashEmptied: true });
     expect(await db.$count(files)).toBe(6); // nothing deleted
@@ -177,7 +182,7 @@ describe('Empty trash (D4.6)', () => {
   it('without a host path, lists paths relative to the photos folder', async () => {
     await mixedLibrary();
     const { app: a, post } = await app();
-    expect((await post('/api/trash/empty')).body).toBe('trashed.jpg\n');
+    expect((await post('/api/trash/empty')).body).toBe(`${path.basename(lib.root)}/trashed.jpg\n`);
     await a.close();
   });
 });

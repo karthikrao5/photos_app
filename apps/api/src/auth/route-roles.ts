@@ -39,6 +39,8 @@ export const ROUTE_ROLES: Record<string, RouteAccess> = {
   'GET /api/libraries/:libraryId/albums': 'library:viewer',
   'GET /api/libraries/:libraryId/albums/:id': 'library:viewer',
   'GET /api/libraries/:libraryId/folders': 'library:viewer',
+  'GET /api/libraries/:libraryId/uploads': 'library:editor',
+  'POST /api/libraries/:libraryId/uploads/retry': 'library:admin',
   'GET /api/libraries/:libraryId/missing': 'library:viewer',
   'GET /api/libraries/:libraryId/duplicates': 'library:viewer',
   'GET /api/libraries/:libraryId/duplicates/export': 'library:viewer',
