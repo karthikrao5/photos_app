@@ -1,6 +1,6 @@
 'use client';
 
-import { describeFilter, parseSearch, quoteValue } from '@photos/shared';
+import { describeFilter, isSentence, parseSearch, quoteValue } from '@photos/shared';
 import { useQuery } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -9,6 +9,8 @@ import { activeSuggest, compose, splitQuery } from '@/lib/search-chips';
 import { useLibrary } from '@/lib/use-library';
 
 const DEBOUNCE_MS = 150;
+/** A sentence is interpreted after this pause, or on Enter (plan A10). */
+const SENTENCE_PAUSE_MS = 700;
 
 /**
  * The one search box (D5.4). Finished filters turn into removable chips; tag:, person: and
@@ -27,6 +29,11 @@ export function SearchBox() {
   const input = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastSent = useRef(urlQ);
+  // Sentences (ADR-0016, D16.4): interpreted once, shown as "Understood as" chips.
+  const [understood, setUnderstood] = useState(false);
+  const [interpreting, setInterpreting] = useState(false);
+  const interpTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const interpreted = useRef<string | null>(null);
 
   // Follow the URL (back/forward, links), but not our own debounced updates.
   useEffect(() => {
@@ -57,6 +64,31 @@ export function SearchBox() {
     setText(s.text);
     const q = compose(c, s.text);
     if (q || onSearch) go(q, immediate);
+    clearTimeout(interpTimer.current);
+    if (isSentence(s.text)) {
+      interpTimer.current = setTimeout(() => interpret(c, s.text), SENTENCE_PAUSE_MS);
+    }
+  };
+
+  /** Asks the server what a sentence means; its answer replaces the sentence with chips. */
+  const interpret = async (baseChips: string[], sentence: string) => {
+    clearTimeout(interpTimer.current);
+    const key = sentence.trim();
+    if (interpreted.current === key) return;
+    interpreted.current = key;
+    setInterpreting(true);
+    try {
+      const { data } = await api.POST('/api/search/interpret', { body: { text: key } });
+      // Typed on since? Then this answer is for an older sentence.
+      if (!data?.query || input.current?.value.trim() !== key) return;
+      const c = [...baseChips, ...splitQuery(data.query + ' ').chips];
+      setChips(c);
+      setText('');
+      setUnderstood(true);
+      go(compose(c, ''), true);
+    } finally {
+      setInterpreting(false);
+    }
   };
 
   const sug = activeSuggest(text);
@@ -90,6 +122,11 @@ export function SearchBox() {
   return (
     <div className="search-box" data-testid="search-box">
       <div className="search-field" onClick={() => input.current?.focus()}>
+        {understood && chips.length > 0 && (
+          <span className="muted small understood" data-testid="understood-as">
+            Understood as
+          </span>
+        )}
         <svg
           width="14"
           height="14"
@@ -108,7 +145,23 @@ export function SearchBox() {
             className={`search-chip${filter.negate ? ' negated' : ''}`}
             data-testid="search-chip"
           >
-            {describeFilter(filter)}
+            {/* Editing a chip puts it back in the box; it isn't interpreted again. */}
+            <button
+              type="button"
+              className="chip-label"
+              title="Edit"
+              onClick={(e) => {
+                e.stopPropagation();
+                interpreted.current = null;
+                setUnderstood(false);
+                const rest = chips.filter((_, j) => j !== i);
+                setChips(rest);
+                setText(`${raw} ${text}`.trimEnd());
+                input.current?.focus();
+              }}
+            >
+              {describeFilter(filter)}
+            </button>
             <button
               type="button"
               aria-label={`Remove ${describeFilter(filter)}`}
@@ -129,11 +182,15 @@ export function SearchBox() {
           ref={input}
           type="search"
           aria-label="Search"
-          placeholder={chips.length ? '' : 'Search photos'}
+          placeholder={chips.length ? '' : 'Search photos, or describe them'}
+          aria-busy={interpreting}
           value={text}
           onFocus={() => setFocused(true)}
           onBlur={() => setTimeout(() => setFocused(false), 150)}
-          onChange={(e) => update(chips, e.target.value)}
+          onChange={(e) => {
+            setUnderstood(false);
+            update(chips, e.target.value);
+          }}
           onKeyDown={(e) => {
             if (options.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
               e.preventDefault();
@@ -143,6 +200,7 @@ export function SearchBox() {
             } else if (e.key === 'Enter') {
               e.preventDefault();
               if (options.length) pick(options[active]!.name);
+              else if (isSentence(text)) void interpret(chips, text);
               else update(chips, text + ' ', true);
             } else if (e.key === 'Tab' && options.length) {
               e.preventDefault();

@@ -305,6 +305,7 @@ export async function buildTestApp(
       setEnabled: unavailable,
       reanalyze: unavailable,
       similarity: unavailable,
+      interpret: unavailable,
     },
     uploads: overrides.uploads ?? {
       db: new Proxy({}, { get: () => unavailable }) as never,

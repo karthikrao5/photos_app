@@ -51,6 +51,7 @@ const app = await buildApp({
     setEnabled: unused,
     reanalyze: unused,
     similarity: unused,
+    interpret: unused,
   },
   uploads: {
     db: new Proxy({}, { get: () => unused }) as never,

@@ -2209,6 +2209,64 @@
         }
       }
     },
+    "/api/search/interpret": {
+      "post": {
+        "summary": "Interpret a typed sentence as search chips: by the model service, or by local rules without one (D16.4)",
+        "tags": [
+          "analysis"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string"
+                    },
+                    "by": {
+                      "type": "string",
+                      "enum": [
+                        "model",
+                        "words"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "query",
+                    "by"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/analysis/reanalyze": {
       "post": {
         "summary": "Analyze every photo again with the current model, in the background",

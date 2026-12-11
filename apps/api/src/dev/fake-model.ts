@@ -16,7 +16,12 @@ import sharp from 'sharp';
  *
  * POST /__mode {"mode": ...} changes behaviour: `normal`, `invalid` (unreadable answers),
  * `error` (HTTP 500), `rate-limit-once` (one 429, then normal), `refuse-schema` (400 for
- * json_schema requests). GET /__stats counts image requests.
+ * json_schema requests). GET /__stats counts image and sentence requests.
+ *
+ * A sentence (a request without an image) is interpreted by rule: a capitalised word after
+ * "in" is a place, after "with" a person, a 4-digit number a year, "favorite(s)" favorites;
+ * other words (less a few stop words) are the description. Names aren't checked against the
+ * library's lists: the app must drop invented ones.
  */
 export type FakeMode = 'normal' | 'invalid' | 'error' | 'rate-limit-once' | 'refuse-schema';
 
@@ -24,6 +29,7 @@ export interface FakeModel {
   url: string;
   setMode(mode: FakeMode): void;
   imageRequests(): number;
+  sentenceRequests(): number;
   close(): Promise<void>;
 }
 
@@ -48,6 +54,58 @@ async function describe(dataUrl: string) {
   };
 }
 
+const STOP = new Set([
+  'photos',
+  'photo',
+  'pictures',
+  'pics',
+  'of',
+  'from',
+  'the',
+  'a',
+  'an',
+  'my',
+  'and',
+  'at',
+  'on',
+  'show',
+  'me',
+  'all',
+]);
+
+function interpret(sentence: string) {
+  const words = sentence.split(/\s+/).filter(Boolean);
+  const out = {
+    people: [] as string[],
+    albums: [] as string[],
+    tags: [] as string[],
+    categories: [] as string[],
+    places: [] as string[],
+    date_from: null as string | null,
+    date_to: null as string | null,
+    favorites: false,
+    description: null as string | null,
+  };
+  const rest: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
+    const next = words[i + 1];
+    const lw = w.toLowerCase();
+    if ((lw === 'in' || lw === 'with') && next && /^[A-Z]/.test(next)) {
+      (lw === 'in' ? out.places : out.people).push(next.replace(/[.,]$/, ''));
+      i++;
+    } else if (/^\d{4}$/.test(w)) {
+      out.date_from = out.date_to = w;
+    } else if (/^favou?rites?$/.test(lw)) {
+      out.favorites = true;
+    } else if (!STOP.has(lw) && lw !== 'in' && lw !== 'with') {
+      rest.push(w);
+    }
+  }
+  out.description = rest.length ? rest.join(' ') : null;
+  return out;
+}
+
 interface ChatBody {
   messages?: { content: string | { type: string; image_url?: { url: string } }[] }[];
   response_format?: { type?: string };
@@ -56,6 +114,7 @@ interface ChatBody {
 export function startFakeModel(port = 0): Promise<FakeModel> {
   let mode: FakeMode = 'normal';
   let images = 0;
+  let sentences = 0;
   const server: Server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -68,7 +127,9 @@ export function startFakeModel(port = 0): Promise<FakeModel> {
         mode = JSON.parse(Buffer.concat(chunks).toString()).mode;
         return send(200, { mode });
       }
-      if (req.url === '/__stats') return send(200, { imageRequests: images });
+      if (req.url === '/__stats') {
+        return send(200, { imageRequests: images, sentenceRequests: sentences });
+      }
       if (req.url?.endsWith('/models')) return send(200, { data: [{ id: 'fake-vision' }] });
       if (!req.url?.endsWith('/chat/completions') || req.method !== 'POST') {
         return send(404, { error: 'not found' });
@@ -78,6 +139,10 @@ export function startFakeModel(port = 0): Promise<FakeModel> {
         ?.flatMap((m) => (Array.isArray(m.content) ? m.content : []))
         .find((p) => p.type === 'image_url')?.image_url?.url;
       if (image) images++;
+      const sentence = image
+        ? null
+        : body.messages?.findLast((m) => typeof m.content === 'string')?.content;
+      if (typeof sentence === 'string') sentences++;
       if (mode === 'error') return send(500, { error: 'model crashed' });
       if (mode === 'rate-limit-once') {
         mode = 'normal';
@@ -89,7 +154,13 @@ export function startFakeModel(port = 0): Promise<FakeModel> {
       const content =
         mode === 'invalid'
           ? 'Sorry, I can only describe photos in prose.'
-          : JSON.stringify(image ? await describe(image) : {});
+          : JSON.stringify(
+              image
+                ? await describe(image)
+                : typeof sentence === 'string'
+                  ? interpret(sentence)
+                  : {},
+            );
       return send(200, { choices: [{ message: { role: 'assistant', content } }] });
     } catch (err) {
       return send(500, { error: (err as Error).message });
@@ -104,6 +175,7 @@ export function startFakeModel(port = 0): Promise<FakeModel> {
           mode = m;
         },
         imageRequests: () => images,
+        sentenceRequests: () => sentences,
         close: () => new Promise((r) => server.close(() => r())),
       });
     });

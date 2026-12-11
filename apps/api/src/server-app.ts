@@ -19,6 +19,7 @@ import { createOriginals } from './library/originals.ts';
 import { createBlobStore } from './storage/blob-store.ts';
 import { originalStoreFor } from './storage/originals-config.ts';
 import { createModelClient } from './analysis/model-client.ts';
+import { interpretSentence } from './analysis/interpret.ts';
 import { analysisProgress, setAnalysisEnabled, startReanalysis } from './analysis/analyze.ts';
 import { sql } from 'drizzle-orm';
 import { createHmac } from 'node:crypto';
@@ -133,6 +134,15 @@ export async function buildServerApp(
       setEnabled: (enabled) => setAnalysisEnabled(lib, boss, enabled),
       reanalyze: () => startReanalysis(lib, boss),
       similarity: () => similarityProgress(lib),
+      interpret: (text) =>
+        interpretSentence(
+          {
+            db: lib,
+            client: model,
+            timeZone: async () => (await getSettings(lib, config.TZ)).defaultTimeZone,
+          },
+          text,
+        ),
     },
     browse,
     curation,

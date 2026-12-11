@@ -1062,3 +1062,21 @@ export const imageEmbeddings = pgTable(
     index('image_embeddings_hnsw_idx').using('hnsw', t.embedding.op('halfvec_cosine_ops')),
   ],
 );
+
+/**
+ * Interpretations of typed search sentences (ADR-0016, D16.4; plan A11), so repeating a
+ * search costs nothing. The key covers the sentence, the model, the day and the library's
+ * names offered to the model, so a new person or album makes a fresh interpretation.
+ * Entries older than 30 days aren't used.
+ */
+export const queryInterpretations = pgTable(
+  'query_interpretations',
+  {
+    libraryId: libraryId(),
+    key: text().notNull(),
+    model: text().notNull(),
+    query: text().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.libraryId, t.key] })],
+);

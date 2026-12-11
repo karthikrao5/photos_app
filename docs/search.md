@@ -4,6 +4,15 @@ The search box (ADR-0016, D16.4) takes plain words and typed filters. The same l
 
 Parsing never fails. Anything that isn't a valid filter is treated as plain text, so a typo narrows the search instead of returning an error.
 
+## Sentences
+
+Three or more words that aren't typed filters are a sentence: "Photos in Paris from 2024 with David". After a short pause, or on Enter, it is interpreted and replaced by chips, shown as **Understood as** `person: David` `place: Paris` `date: 2024`. Until then, the words search as plain text.
+
+- The deployment's model service interprets sentences (what you type is sent where photos are sent for analysis, ADR-0015). It is told today's date, the library's time zone, and the library's people, albums, tags, categories and places; filters only ever use those names. Anything else becomes a `shows:` description chip.
+- Without a model service, or if it fails, local rules do the same: the library's names, years and "favorites" become filters, other words (less common ones like "the" and "photos") one description chip.
+- Remove a chip with ×, or click it to edit it as text. Edited searches aren't interpreted again.
+- The same sentence in the same library on the same day reuses its interpretation (for 30 days at most); a new person, album or tag makes a fresh one.
+
 ## Plain text
 
 - A word matches when it appears anywhere (partial, case-insensitive) in an item's title, caption, place name, tags, people, album titles or folder path, or in what photo analysis found (ADR-0015): its description, text in the photo and suggested tags that aren't hidden.

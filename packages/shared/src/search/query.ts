@@ -228,6 +228,14 @@ export function describeFilter(f: SearchFilter): string {
   }
 }
 
+/**
+ * Whether typed text is a sentence to interpret (ADR-0016, D16.4; plan A10): three or more
+ * words that aren't typed filters.
+ */
+export function isSentence(input: string): boolean {
+  return parseSearch(input).terms.filter((t) => !t.negate).length >= 3;
+}
+
 /** Whether results are ordered by match instead of date ("Best matches"). */
 export function isRanked(q: SearchQuery): boolean {
   return q.filters.some((f) => f.kind === 'shows' || f.kind === 'similar');

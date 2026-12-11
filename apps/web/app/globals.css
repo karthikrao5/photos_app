@@ -1925,3 +1925,16 @@ label.button.disabled {
   font-size: 0.85rem;
   padding: 0.2rem 0.6rem;
 }
+
+/* "Understood as" before chips from an interpreted sentence (ADR-0016, D16.4). */
+.search-field .understood {
+  white-space: nowrap;
+}
+.search-chip .chip-label {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: text;
+}

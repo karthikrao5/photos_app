@@ -48,6 +48,9 @@ export interface PlaceRow {
   population: number;
 }
 
+/** GeoNames feature codes that aren't a town or city in their own right. */
+const SKIPPED_CODES = new Set(['PPLX', 'PPLH', 'PPLQ', 'PPLW', 'PPLCH']);
+
 async function* lines(file: string): AsyncGenerator<string[]> {
   const rl = createInterface({ input: createReadStream(file, 'utf8'), crlfDelay: Infinity });
   for await (const line of rl) {
@@ -57,6 +60,32 @@ async function* lines(file: string): AsyncGenerator<string[]> {
 }
 
 /** Reads GeoNames' cities1000, admin1 codes and country info from `dir`. */
+/**
+ * Drops numbered sections of a city ("Paris 15 Vaugirard", "Lyon 03", "Marseille 08"), which
+ * GeoNames lists as towns of their own: a photo there is in the city (D16.3). A section is a
+ * place named "<city> <number>…" near a bigger place called <city> in the same country.
+ */
+export function dropCitySections(rows: PlaceRow[]): PlaceRow[] {
+  const byName = new Map<string, PlaceRow[]>();
+  for (const r of rows) {
+    const k = `${r.countryCode}|${r.name}`;
+    byName.set(k, [...(byName.get(k) ?? []), r]);
+  }
+  return rows.filter((r) => {
+    const m = /^(.+?) \d/.exec(r.name);
+    if (!m) return true;
+    const city = byName
+      .get(`${r.countryCode}|${m[1]}`)
+      ?.find(
+        (c) =>
+          c.population > r.population &&
+          Math.abs(c.lat - r.lat) < 0.3 &&
+          Math.abs(c.lon - r.lon) < 0.5,
+      );
+    return !city;
+  });
+}
+
 export async function* readPlaces(dir: string): AsyncGenerator<PlaceRow> {
   const regions = new Map<string, string>();
   for await (const [code, name] of lines(path.join(dir, 'admin1CodesASCII.txt'))) {
@@ -67,7 +96,10 @@ export async function* readPlaces(dir: string): AsyncGenerator<PlaceRow> {
     if (cols[0] && cols[4]) countries.set(cols[0], cols[4]);
   }
   for await (const c of lines(path.join(dir, 'cities1000.txt'))) {
-    const [id, name, , , lat, lon, , , cc, , admin1, , , , population] = c;
+    const [id, name, , , lat, lon, , code, cc, , admin1, , , , population] = c;
+    // Towns and cities only (D16.3): not sections of a city ("Paris 07 Palais-Bourbon"),
+    // nor historical, abandoned or destroyed places.
+    if (code && SKIPPED_CODES.has(code)) continue;
     const la = Number(lat);
     const lo = Number(lon);
     if (!id || !name || !cc || !Number.isFinite(la) || !Number.isFinite(lo)) continue;
@@ -135,8 +167,9 @@ export async function loadPlaces(
   if (!opts.force && meta?.value.sha256 === sha256) {
     return { loaded: false, count: meta.value.count, sha256 };
   }
-  const rows: PlaceRow[] = [];
+  let rows: PlaceRow[] = [];
   for await (const p of readPlaces(dir)) rows.push(p);
+  rows = dropCitySections(rows);
   const min = opts.minPlaces ?? 100_000;
   if (rows.length < min) {
     throw new Error(`The place files in ${dir} have ${rows.length} places; expected ${min}+.`);
@@ -188,13 +221,16 @@ export async function refreshItemPlaces(
       left join lateral (
         select c.name, c.region, c.country, ${km(sql`i.eff_lat`, sql`i.eff_lon`)} as d
         from (
-          (select * from places p order by p.point <-> point(i.eff_lon, i.eff_lat) limit 10)
+          (select * from places p order by p.point <-> point(i.eff_lon, i.eff_lat) limit 25)
           union all
           (select * from places p order by p.point <-> point(i.eff_lon + 360, i.eff_lat) limit 3)
           union all
           (select * from places p order by p.point <-> point(i.eff_lon - 360, i.eff_lat) limit 3)
         ) c
-        order by d limit 1
+        -- A town reaches further the more people live there (about 7 km for Paris, under
+        -- 2 km for a suburb of 30,000), so a photo at the Eiffel Tower is in Paris, though
+        -- Vanves's centre is nearer than Paris's. The town reaching closest wins.
+        order by ${km(sql`i.eff_lat`, sql`i.eff_lon`)} / (1 + 0.004 * sqrt(c.population)) limit 1
       ) n on i.eff_lat is not null and i.eff_lon is not null
       where ${where}
     ), v as (

@@ -190,6 +190,13 @@
       "when": 1796951204864,
       "tag": "0026_drop-unused-item-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796952689476,
+      "tag": "0027_query-interpretations",
+      "breakpoints": true
     }
   ]
 }

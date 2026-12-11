@@ -45,7 +45,7 @@ let b: string;
 beforeAll(async () => {
   await owner.db.execute(sql`delete from app_meta where key = 'places'`);
   const r = await loadPlaces(owner.db, FIXTURES, { minPlaces: 1 });
-  expect(r).toMatchObject({ loaded: true, count: 5 });
+  expect(r).toMatchObject({ loaded: true, count: 6 });
 });
 beforeEach(async () => {
   await owner.db.execute(
@@ -84,6 +84,12 @@ describe('naming locations (D16.3)', () => {
     // Mid-Atlantic and near the North Pole: nothing.
     expect(await placeAt(a, 40, -40)).toEqual([null, null, null]);
     expect(await placeAt(a, 89.9, 0)).toEqual([null, null, null]);
+  });
+
+  it('a big city reaches further than a small town next to it', async () => {
+    // The Eiffel Tower: Vanves's centre is about as near as Paris's, but Paris reaches further.
+    expect(await placeAt(a, 48.8584, 2.2945)).toEqual(['Paris', 'Île-de-France', 'France']);
+    expect(await placeAt(a, 48.8216, 2.2899)).toEqual(['Vanves', 'Île-de-France', 'France']);
   });
 
   it('finds the nearest place across the antimeridian', async () => {
@@ -146,7 +152,7 @@ describe('the place data', () => {
     });
     expect(await loadPlaces(owner.db, FIXTURES, { minPlaces: 1 })).toMatchObject({
       loaded: false,
-      count: 5,
+      count: 6,
     });
     await expect(loadPlaces(owner.db, FIXTURES)).resolves.toMatchObject({ loaded: false });
     await expect(loadPlaces(owner.db, FIXTURES, { force: true })).rejects.toThrow(

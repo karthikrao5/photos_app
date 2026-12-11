@@ -32,8 +32,104 @@ export interface ModelClient {
   readonly model: string;
   readonly hosting: 'self-hosted' | 'hosted';
   analyzeImage(jpeg: Buffer): Promise<ImageAnalysis>;
+  /** Interprets a typed search sentence (ADR-0016, D16.4); the caller checks the names. */
+  interpretQuery(sentence: string, context: QueryContext): Promise<QueryInterpretation>;
   /** Whether the service answers (for `cli status`). */
   reachable(): Promise<boolean>;
+}
+
+/** What the model is told about the library when interpreting a sentence. */
+export interface QueryContext {
+  today: string;
+  timeZone: string;
+  people: string[];
+  albums: string[];
+  tags: string[];
+  categories: string[];
+  places: string[];
+}
+
+export interface QueryInterpretation {
+  people: string[];
+  albums: string[];
+  tags: string[];
+  categories: string[];
+  places: string[];
+  dateFrom: string | null;
+  dateTo: string | null;
+  favorites: boolean;
+  description: string | null;
+}
+
+export const QUERY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'people',
+    'albums',
+    'tags',
+    'categories',
+    'places',
+    'date_from',
+    'date_to',
+    'favorites',
+    'description',
+  ],
+  properties: {
+    people: { type: 'array', items: { type: 'string' } },
+    albums: { type: 'array', items: { type: 'string' } },
+    tags: { type: 'array', items: { type: 'string' } },
+    categories: { type: 'array', items: { type: 'string' } },
+    places: { type: 'array', items: { type: 'string' } },
+    date_from: { type: ['string', 'null'] },
+    date_to: { type: ['string', 'null'] },
+    favorites: { type: 'boolean' },
+    description: { type: ['string', 'null'] },
+  },
+} as const;
+
+export function queryPrompt(c: QueryContext): string {
+  return `You turn a search typed into a personal photo library into filters, in JSON.
+Today is ${c.today} (time zone ${c.timeZone}).
+- people, albums, tags, categories, places: only names from the lists below, spelled as listed. Never invent one.
+- date_from, date_to: the dates the photos were taken, as YYYY, YYYY-MM or YYYY-MM-DD (inclusive), or null. "2024" is date_from "2024", date_to "2024"; "last summer" is a range.
+- favorites: true only if the search asks for favorites.
+- description: whatever else the search asks the photos to show ("near the water", "birthday cake"), in a few words, or null. Names not in the lists go here.
+
+People: ${JSON.stringify(c.people)}
+Albums: ${JSON.stringify(c.albums)}
+Tags: ${JSON.stringify(c.tags)}
+Categories: ${JSON.stringify(c.categories)}
+Places: ${JSON.stringify(c.places)}`;
+}
+
+const RawQuery = z.object({
+  people: z.array(z.string()).default([]),
+  albums: z.array(z.string()).default([]),
+  tags: z.array(z.string()).default([]),
+  categories: z.array(z.string()).default([]),
+  places: z.array(z.string()).default([]),
+  date_from: z.string().nullable().default(null),
+  date_to: z.string().nullable().default(null),
+  favorites: z.boolean().default(false),
+  description: z.string().nullable().default(null),
+});
+
+export function parseQueryInterpretation(content: string): QueryInterpretation {
+  const json = JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+  const r = RawQuery.parse(json);
+  const clean = (a: string[]) => [...new Set(a.map((s) => s.trim()).filter(Boolean))].slice(0, 20);
+  return {
+    people: clean(r.people),
+    albums: clean(r.albums),
+    tags: clean(r.tags),
+    categories: clean(r.categories),
+    places: clean(r.places),
+    dateFrom: r.date_from?.trim() || null,
+    dateTo: r.date_to?.trim() || null,
+    favorites: r.favorites,
+    description: r.description?.trim().slice(0, 200) || null,
+  };
 }
 
 const MAX_TAGS = 30;
@@ -169,9 +265,33 @@ export function createModelClient(
     throw new ModelError('model service answered without a message', true);
   }
 
+  /** Asks for JSON in `schema`; servers without structured output get plain JSON mode. */
+  async function askJson(messages: object[], name: string, schema: object): Promise<string> {
+    const ask = (format: object) => complete({ messages, response_format: format });
+    try {
+      return await ask({ type: 'json_schema', json_schema: { name, strict: true, schema } });
+    } catch (err) {
+      if (!(err instanceof ModelError) || !/answered 4\d\d/.test(err.message)) throw err;
+      if (/answered 429/.test(err.message)) throw err;
+      return ask({ type: 'json_object' });
+    }
+  }
+
   return {
     model: config.ANALYSIS_MODEL,
     hosting: config.ANALYSIS_HOSTING,
+    async interpretQuery(sentence, context) {
+      const messages = [
+        { role: 'system', content: queryPrompt(context) },
+        { role: 'user', content: sentence },
+      ];
+      const content = await askJson(messages, 'search_filters', QUERY_SCHEMA);
+      try {
+        return parseQueryInterpretation(content);
+      } catch {
+        throw new ModelError('model service answered unreadable filters', true);
+      }
+    },
     async analyzeImage(jpeg) {
       const messages = [
         { role: 'system', content: IMAGE_PROMPT },

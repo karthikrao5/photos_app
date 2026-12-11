@@ -10,6 +10,8 @@ export interface AnalysisApi {
   reanalyze(): Promise<number>;
   /** Image embeddings made so far (ADR-0016, D16.4): local, for every library. */
   similarity(): Promise<{ total: number; done: number }>;
+  /** Turns a typed sentence into a search (ADR-0016, D16.4). */
+  interpret(text: string): Promise<{ query: string; by: 'model' | 'words' }>;
 }
 
 const Status = z.object({
@@ -54,6 +56,27 @@ export const analysisRoutes: FastifyPluginAsyncZod<{ analysis: AnalysisApi }> = 
       },
     },
     () => analysis.similarity(),
+  );
+
+  app.post(
+    '/search/interpret',
+    {
+      config: { access: 'library:viewer' },
+      schema: {
+        tags: ['analysis'],
+        summary:
+          'Interpret a typed sentence as search chips: by the model service, or by local rules without one (D16.4)',
+        body: z.object({ text: z.string().trim().min(1).max(500) }),
+        response: {
+          200: z.object({
+            /** In the search language (docs/search.md). */
+            query: z.string(),
+            by: z.enum(['model', 'words']),
+          }),
+        },
+      },
+    },
+    (req) => analysis.interpret(req.body.text),
   );
 
   app.put(
