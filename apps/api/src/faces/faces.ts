@@ -451,20 +451,23 @@ export async function peopleView(db: Db, opts: { editor: boolean }): Promise<Peo
   const people = await db.execute<
     { id: string; name: string; count: number; cover_hash_item: string | null } & CoverRow
   >(sql`
-    select p.id, p.name, count(distinct e.item_id)::int as count,
-      min(pf.content_hash) as cover_hash_item, c.*
-    from people p
-    join item_people_effective e on e.person_id = p.id
-    join items i on i.id = e.item_id and i.trashed_at is null
-    left join files pf on pf.id = i.primary_file_id
+    with n as (
+      select e.person_id, count(distinct e.item_id)::int as count, min(f.content_hash) as hash
+      from item_people_effective e
+      join items i on i.id = e.item_id and i.trashed_at is null
+      left join files f on f.id = i.primary_file_id
+      group by e.person_id
+    )
+    -- The cover face is looked up once per person.
+    select p.id, p.name, n.count, n.hash as cover_hash_item, c.*
+    from n join people p on p.id = n.person_id
     left join lateral (
       select fa.id as cover_id, fa.content_hash as cover_hash, fa.x, fa.y, fa.w, fa.h
       from face_groups g join faces fa on fa.group_id = g.id and not fa.removed
       where g.person_id = p.id and not g.hidden
       order by fa.w * fa.h * fa.score desc limit 1
     ) c on true
-    group by p.id, c.cover_id, c.cover_hash, c.x, c.y, c.w, c.h
-    order by count(distinct e.item_id) desc, lower(p.name)`);
+    order by n.count desc, lower(p.name)`);
   const view: PeopleView = {
     people: people.rows.map((r) => ({
       id: r.id,

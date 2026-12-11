@@ -18,38 +18,42 @@ p95 over 20 runs (10 for each search, 5 for bulk edits), in library A at 100,242
 
 | Operation | Target | p50 | p95 |
 | --- | --- | --- | --- |
-| Timeline index (days and counts) | < 150 ms | 59 ms | 64 ms |
-| Timeline first page (~300 photos) | < 150 ms | 8 ms | 8 ms |
-| Timeline: jump to a month | < 150 ms | 8 ms | 15 ms |
-| Search `beach` | < 300 ms | 55 ms | 69 ms |
-| Search `tag:beach` | < 300 ms | 39 ms | 41 ms |
-| Search `person:Anna date:2019` | < 300 ms | 217 ms | 226 ms |
-| Search `album:"Album 3: christmas"` | < 300 ms | 209 ms | 218 ms |
-| Search `morning walk` | < 300 ms | 46 ms | 50 ms |
-| Search `camera:iphone has:location` | < 300 ms | 42 ms | 44 ms |
-| Search `folder:perf-seed/2020` | < 300 ms | 244 ms | 262 ms |
-| Search `fav -tag:work` | < 300 ms | 48 ms | 50 ms |
-| Search `lisbon` | < 300 ms | 48 ms | 58 ms |
-| Search `caption` | < 300 ms | 45 ms | 47 ms |
-| Search `place:lisbon` | < 300 ms | 277 ms | 285 ms |
-| Search `category:food` | < 300 ms | 102 ms | 109 ms |
-| Ranked `shows:"dog on a beach"` | < 500 ms | 131 ms | 147 ms |
-| Ranked `shows:"birthday cake" date:2019` | < 500 ms | 64 ms | 73 ms |
-| Ranked `similar:<photo>` (More like this) | < 500 ms | 87 ms | 96 ms |
-| Ranked `similar:<photo> tag:beach` | < 500 ms | 74 ms | 83 ms |
-| Ranking 100k distinct embeddings, exact (alone) | < 300 ms | 75 ms | 83 ms |
-| Counts (Inbox, Trash, rejected, missing) | < 50 ms | 16 ms | 17 ms |
-| Bulk edit: add a tag to 10,000 items | < 2 s | 1,218 ms | 1,242 ms |
-| Undo of that edit | < 2 s | 1,040 ms | 1,179 ms |
-| Bulk edit: favorite + date shift on 10,000 items | < 2 s | 1,705 ms | 1,714 ms |
-| Select all (~100,000) → add a tag | responsive UI (server guard < 15 s) | 13,577 ms | 14,062 ms |
+| Timeline index (days and counts) | < 150 ms | 58 ms | 62 ms |
+| Timeline first page (~300 photos) | < 150 ms | 10 ms | 14 ms |
+| Timeline: jump to a month | < 150 ms | 8 ms | 14 ms |
+| Search `beach` | < 300 ms | 54 ms | 66 ms |
+| Search `tag:beach` | < 300 ms | 40 ms | 43 ms |
+| Search `person:Anna date:2019` | < 300 ms | 113 ms | 117 ms |
+| Search `album:"Album 3: christmas"` | < 300 ms | 206 ms | 212 ms |
+| Search `morning walk` | < 300 ms | 51 ms | 63 ms |
+| Search `camera:iphone has:location` | < 300 ms | 43 ms | 46 ms |
+| Search `folder:perf-seed/2020` | < 300 ms | 56 ms | 58 ms |
+| Search `fav -tag:work` | < 300 ms | 46 ms | 49 ms |
+| Search `lisbon` | < 300 ms | 48 ms | 64 ms |
+| Search `caption` | < 300 ms | 46 ms | 52 ms |
+| Search `place:lisbon` | < 300 ms | 52 ms | 57 ms |
+| Search `category:food` | < 300 ms | 101 ms | 110 ms |
+| Ranked `shows:"dog on a beach"` | < 500 ms | 134 ms | 145 ms |
+| Ranked `shows:"birthday cake" date:2019` | < 500 ms | 55 ms | 61 ms |
+| Ranked `similar:<photo>` (More like this) | < 500 ms | 84 ms | 86 ms |
+| Ranked `similar:<photo> tag:beach` | < 500 ms | 57 ms | 63 ms |
+| Ranking 100k distinct embeddings, exact (alone) | < 300 ms | 66 ms | 71 ms |
+| Counts (Inbox, Trash, rejected, missing) | < 50 ms | 3 ms | 4 ms |
+| Bulk edit: add a tag to 10,000 items | < 2 s | 1,159 ms | 1,277 ms |
+| Undo of that edit | < 2 s | 1,153 ms | 1,577 ms |
+| Bulk edit: favorite + date shift on 10,000 items | < 2 s | 1,808 ms | 1,963 ms |
+| Select all (~100,000) → add a tag | responsive UI (server guard < 15 s) | 13,076 ms | 13,106 ms |
+| People: `person:Anna` (curated and recognized) | < 300 ms | 62 ms | 64 ms |
+| People: `person:Ben date:2020` | < 300 ms | 126 ms | 132 ms |
+| People: plain word `chloe` | < 300 ms | 50 ms | 59 ms |
+| People view | < 500 ms | 420 ms | 452 ms |
 
-The tightest margins are `place:lisbon` (about 285 ms against 300: it has no index, see below), the 10,000-item favorite plus date shift (about 1.7 s against 2 s), and the select-all server guard (about 14 s against 15).
+The tightest margins are the People view (about 450 ms against 500), the 10,000-item favorite plus date shift (about 1.96 s against 2 s) and the select-all server guard (about 13 s against 15). The People view and person searches are timed with faces seeded harshly: a named group per seeded person and 30 unnamed ones, on 40 of the ~50 real photo contents the seed reuses, so every recognized content stands for thousands of photos.
 
 What the rows mean:
 
 - **Timeline index** is the day-by-day counts the web app lays out the whole timeline and scrubber from. **First page** is the first chunk of whole days (about 300 photos). **Jump to a month** loads a whole month, as the scrubber does.
-- **Search** returns the first 500 results and the total. Plain words use the trigram index on `search_text`. Filters on tags, people, albums and folders use `exists` subqueries; the camera is stored on each item.
+- **Search** returns the first 500 results and the total. Plain words use the trigram index on `search_text`. Filters on tags and albums use `exists` subqueries; `person:` reads curated and recognized people through `item_people_effective`, and `place:` and `folder:` match places and folders first, then their photos; the camera is stored on each item.
 - **Counts** are the navigation badges (Inbox, Trash, rejected, missing), loaded on every page. Each has its own partial index.
 - **Ranked** searches (ADR-0016) order by how well photos match: the image embeddings (half precision, pgvector) are joined in and scored exactly, without an index. The seed's photos share a few contents, so the separate row times ranking 100k distinct embeddings.
 - **Bulk edit and undo** go through the edit service, which records every change for undo (D3.4), takes items out of the Inbox and refreshes search text.
@@ -64,9 +68,10 @@ The perf run backs up 1,000 small JPEGs (about 30 KB each) to library B over Web
 
 | Step | Time |
 | --- | --- |
-| Upload (WebDAV `PUT`, stored in object storage) | 32 s (31 photos/s) |
-| Processed into the Inbox (hash, metadata, item) | 34 s after the first byte |
-| Thumbnails and previews generated | 123 s after the first byte |
+| Upload (WebDAV `PUT`, stored in object storage) | 33 s (30 photos/s) |
+| Processed into the Inbox (hash, metadata, item) | 33 s after the first byte |
+| Thumbnails and previews generated | 138 s after the first byte |
+| Analyzed (stand-in model) and image embeddings made | 159 s after the first byte |
 
 Upload processing and thumbnails run in the worker (`WORKER_CONCURRENCY=4`). While more than 4 jobs are waiting, workers fetch continuously instead of polling every 2 s. Real phone photos are 2–10 MB each, so uploads are limited by the network, and thumbnails by the CPU decoding full-size images.
 
@@ -97,5 +102,9 @@ Each check records two measures: long tasks reported by `PerformanceObserver`, a
 
 - **No indexes on analysis text, categories and place names:** each bulk edit rewrites every index on `items`; dropping these three saved about 150 ms on a 10,000-photo edit, and their filters still answer in under 300 ms by scanning.
 - **Ranked search by join, in half precision:** from about 1.1 s to 130 ms.
+- **Recognized people as `UNION ALL`, with the person's ids as a constant:** both halves of `item_people_effective` use their indexes; person searches went from 320–630 ms to 60–130 ms.
+- **People view counts per person first:** then one cover-face lookup per person, 1.7 s to about 450 ms.
+- **Search text built from the refreshed items:** recognized people are looked up from the items' own files, not through every face in the library; select-all plus a tag went from 15–17 s back to about 13 s.
+- **Place and folder filters match first:** matching place guesses and folders, then their photos, instead of probing once per photo: `place:lisbon` 333 ms to 57 ms, `folder:` 292 ms to 58 ms.
 
 Tried and dropped: a lower `fillfactor` on `items` (no measurable gain), and turning off the trigram index's pending list (slower edits).

@@ -69,11 +69,11 @@ export function createCurationApi(db: Db, envTz: string): CurationApi {
         return rows.rows;
       }
       const rows = await db.execute<{ id: string; name: string; count: number }>(sql`
-        select t.id, t.name, count(j.item_id)::int as count
+        select t.id, t.name, count(distinct j.item_id)::int as count
         from people t left join item_people_effective j on j.person_id = t.id
         where lower(t.name) like ${`${escapeLike(prefix.trim().toLowerCase())}%`}
         group by t.id
-        order by count(j.item_id) desc, lower(t.name)
+        order by count(distinct j.item_id) desc, lower(t.name)
         limit ${limit}`);
       return rows.rows;
     },

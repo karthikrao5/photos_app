@@ -133,8 +133,11 @@ export async function hasAnySuccessfulBackup(db: Db): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** Tables that hold instance state rather than library data; ignored by the emptiness check. */
-const INSTANCE_TABLES = new Set(['app_meta', 'backup_runs', 'sessions']);
+/**
+ * Tables that hold instance state rather than library data, ignored by the emptiness check;
+ * `places` is the GeoNames data the migrate step loads (D16.3).
+ */
+const INSTANCE_TABLES = new Set(['app_meta', 'backup_runs', 'sessions', 'places']);
 
 /** True when no library data exists yet (a fresh install), so a restore can't destroy work. */
 export async function isLibraryEmpty(db: Db): Promise<boolean> {

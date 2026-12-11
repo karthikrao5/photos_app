@@ -94,6 +94,10 @@ describe('backup and restore (Postgres)', () => {
       await migrate(restored.db, {
         migrationsFolder: path.resolve(import.meta.dirname, '../../drizzle'),
       });
+      // A fresh install has GeoNames places loaded by the migrate step: still empty (D16.3).
+      await restored.db
+        .execute(sql`insert into places (id, name, country, country_code, lat, lon, point, population, key)
+        values (999999901, 'Lisbon', 'Portugal', 'PT', 38.72, -9.14, point(-9.14, 38.72), 500000, 'lisbon')`);
       expect(await isLibraryEmpty(restored.db)).toBe(true);
       await restoreBackup(
         { DATABASE_ADMIN_URL: target.toString(), PG_BIN_DIR },

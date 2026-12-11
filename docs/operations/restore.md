@@ -47,6 +47,10 @@ docker compose run --rm --no-deps worker node dist/cli.js restore <name> --force
 docker compose up -d
 ```
 
+## Analysis, faces and places
+
+Photo analysis results, accepted and hidden suggestions, face groups and their names, and the interpretation cache are in the database, so a restore brings them back. Image embeddings and detected faces are also in the database; if they were ever lost they are made again from the previews (image embeddings for every photo, faces in libraries with face recognition on), as the worker sweeps hourly. Place names are recomputed from the bundled GeoNames data by the migrate step. Models and place data come with the API image, not the backup.
+
 ## Checking a backup
 
 ```sh

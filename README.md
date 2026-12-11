@@ -113,6 +113,17 @@ Decisions are in [ADR-0009](docs/adr/0009-owner-sign-in-and-share-invites.md) (D
   1. **Keep everything private** (LAN/VPN), and give viewers VPN access. Nothing changes in the proxy.
   2. **Expose only the share pages:** add an internet-facing site that routes just `/s/*`, `/api/public/*` and the web app's `/_next/*` bundles, and 404s everything else. See [docker/Caddyfile.public-share.example](docker/Caddyfile.public-share.example). The owner interface stays on the private site.
 
+## Third-party data and models
+
+Bundled in the API image, each pinned by SHA-256:
+
+- [GeoNames](https://www.geonames.org) cities1000, admin1 codes and country info: CC BY 4.0 (attribution in Settings).
+- CLIP ViT-B/32 (OpenAI; ONNX export by Xenova): MIT.
+- YuNet face detection (Shiqi Yu, OpenCV model zoo): MIT.
+- SFace face recognition (OpenCV model zoo): Apache 2.0.
+
+The face test portraits fetched by `models:fetch` are US government works in the public domain, from Wikimedia Commons; they're for tests only and not in the image.
+
 ## Development
 
 Requires Node 24 and pnpm (`corepack enable pnpm`), plus Docker for Postgres and object storage.

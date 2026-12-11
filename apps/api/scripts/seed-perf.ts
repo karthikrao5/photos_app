@@ -129,15 +129,20 @@ async function retryDeadlock<T>(fn: () => Promise<T>, tries = 5): Promise<T> {
 
 async function removeSeed(db: Db) {
   const meta = (
-    await db.execute<{ value: { tags: string[]; people: string[]; albums: string[] } }>(
-      sql`select value from app_meta where key = ${META_KEY}`,
-    )
+    await db.execute<{
+      value: { tags: string[]; people: string[]; albums: string[]; faceGroups?: string[] };
+    }>(sql`select value from app_meta where key = ${META_KEY}`)
   ).rows[0]?.value;
   const r = await db.execute(sql`
     delete from items where id in (select item_id from files where path like ${`${ROOT}/%`})`);
   if (meta) {
     const arr = (ids: string[]) => sql`${`{${ids.join(',')}}`}::uuid[]`;
     await db.execute(sql`delete from albums where id = any(${arr(meta.albums)})`);
+    if (meta.faceGroups?.length) {
+      await db.execute(sql`delete from faces where group_id = any(${arr(meta.faceGroups)})`);
+      await db.execute(sql`delete from face_groups where id = any(${arr(meta.faceGroups)})`);
+    }
+    await db.execute(sql`delete from face_scans where model = 'perf-seed'`);
     // Tags and people the seed created, unless the owner has used them since.
     await db.execute(sql`delete from tags t where t.id = any(${arr(meta.tags)})
       and not exists (select 1 from item_tags x where x.tag_id = t.id)`);
@@ -329,8 +334,40 @@ async function seed(db: Db) {
   }
   log(`created ${albumIds.length} albums`);
 
+  // Faces (ADR-0016, D16.2): one named group per seeded person and 30 unnamed groups, with
+  // faces on 40 of the ~50 real photo contents the seed reuses. Each recognized content stands
+  // for thousands of seeded items: harsher than a real library, where contents are distinct.
+  const unit = (k: number) =>
+    `[${Array.from({ length: 128 }, (_, i) => (i === k % 128 ? 1 : 0.01)).join(',')}]`;
+  const faceGroups: string[] = [];
+  for (let g = 0; g < allPeople.length + 30; g++) {
+    const [row] = (
+      await db.execute<{ id: string }>(sql`
+        insert into face_groups (person_id, centroid, face_count)
+        values (${g < allPeople.length ? allPeople[g]! : null}, ${unit(g)}::vector, 0) returning id`)
+    ).rows;
+    faceGroups.push(row!.id);
+  }
+  const sampleHashes = samples.map((x) => x.hash);
+  for (let i = 0; i < Math.min(40, sampleHashes.length); i++) {
+    for (let k = 0; k < 1 + (i % 2); k++) {
+      const g = (i * 7 + k * 13) % faceGroups.length;
+      await db.execute(sql`
+        insert into faces (content_hash, x, y, w, h, score, embedding, group_id)
+        values (${sampleHashes[i]!}, ${0.1 + k * 0.4}, 0.2, 0.25, 0.3, 0.9, ${unit(g)}::vector, ${faceGroups[g]!})`);
+    }
+  }
+  await db.execute(sql`
+    insert into face_scans (content_hash, model, faces)
+    select h, 'perf-seed', 1 from unnest(${`{${sampleHashes.join(',')}}`}::text[]) h
+    on conflict do nothing`);
+  await db.execute(sql`
+    update face_groups g set face_count = (select count(*) from faces f where f.group_id = g.id)
+    where g.id = any(${`{${faceGroups.join(',')}}`}::uuid[])`);
+  log(`seeded faces (${faceGroups.length} groups)`);
+
   await db.execute(sql`insert into app_meta (key, value) values (${META_KEY},
-    ${JSON.stringify({ count, tags: tagIds, people: personIds, albums: albumIds })}::jsonb)`);
+    ${JSON.stringify({ count, tags: tagIds, people: personIds, albums: albumIds, faceGroups })}::jsonb)`);
 
   const ids = (await db.execute<{ item_id: string }>(sql`select item_id from seed`)).rows.map(
     (r) => r.item_id,
@@ -360,7 +397,7 @@ async function seed(db: Db) {
     await admin.db.execute(
       // Every table the seed writes: stale statistics on any of them (folders went from 3 rows to
       // 300) can make the first edits after seeding pick a nested loop and run 3x slower.
-      sql`analyze items, files, folders, extracted_metadata, tags, people, item_tags, item_people, albums, album_items, image_embeddings`,
+      sql`analyze items, files, folders, extracted_metadata, tags, people, item_tags, item_people, albums, album_items, image_embeddings, faces, face_groups, face_scans`,
     );
     await admin.pool.end();
   }

@@ -7,6 +7,7 @@
  * session for one of the library's admins, against the dev database, using the same requests the web app makes. Exits non-zero
  * if any target is missed.
  */
+import { peopleView } from '../src/faces/faces.ts';
 import { createTextEmbedder, modelsDir } from '../src/similarity/clip.ts';
 import { writeFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
@@ -89,7 +90,13 @@ const app = await buildApp({
   members: { members: unused, redeem: unused, publicUrl: 'http://localhost' },
   uploads: unused,
   analysis: unused,
-  faces: unused,
+  faces: {
+    progress: unused,
+    setEnabled: unused,
+    people: (opts) => peopleView(lib, opts),
+    actions: unused,
+    crop: unused,
+  },
   suggestions: unused,
 });
 const { token } = await sessions.create({ accountId: library.adminAccountId }, 'bench');
@@ -203,6 +210,16 @@ for (const q of queries) {
     await call('GET', `/api/lists/search?q=${encodeURIComponent(q)}&offset=0&limit=500`);
   });
 }
+
+// ---- People (ADR-0016, D16.2; plan A14): curated and recognized, and the People view ----
+for (const q of ['person:Anna', 'person:Ben date:2020', 'chloe']) {
+  await measure(`People: search ${q}`, 300, Math.max(5, Math.floor(RUNS / 2)), async () => {
+    await call('GET', `/api/lists/search?q=${encodeURIComponent(q)}&offset=0&limit=500`);
+  });
+}
+await measure('People: the People view', 500, Math.max(5, Math.floor(RUNS / 2)), async () => {
+  await call('GET', '/api/people/overview');
+});
 
 // ---- Ranked search (ADR-0016, D16.4, D16.5; plan target < 500 ms) ----
 const [anyItem] = (

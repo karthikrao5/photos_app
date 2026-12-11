@@ -96,7 +96,12 @@ const fingerprintB = async () =>
         (select string_agg(concat_ws(',', id, undo_of), ';' order by id) from edit_operations where library_id = ${B}),
         (select string_agg(concat_ws(',', key, value), ';' order by key) from settings where library_id = ${B}),
         (select string_agg(concat_ws(',', id, revoked_at), ';' order by id) from device_passwords where library_id = ${B}),
-        (select string_agg(concat_ws(',', id, missing_since), ';' order by id) from files where library_id = ${B})
+        (select string_agg(concat_ws(',', id, missing_since), ';' order by id) from files where library_id = ${B}),
+        (select string_agg(concat_ws(',', content_hash, status, description, stale), ';' order by content_hash) from analysis_results where library_id = ${B}),
+        (select string_agg(concat_ws(',', content_hash, tag, hidden_at), ';' order by tag) from analysis_tags where library_id = ${B}),
+        (select string_agg(concat_ws(',', id, person_id, hidden, face_count), ';' order by id) from face_groups where library_id = ${B}),
+        (select string_agg(concat_ws(',', id, group_id, removed, pinned), ';' order by id) from faces where library_id = ${B}),
+        (select string_agg(concat_ws(',', id, name), ';' order by id) from people where library_id = ${B})
       )) as f`)
   ).rows[0]!.f;
 
@@ -176,7 +181,52 @@ beforeAll(async () => {
     createDevicePasswordService(lib).create({ label: 'Bsecret phone', libraryId: B }),
   );
 
+  // B's photo analysis, image embedding, a named face group and a cached sentence (chunks 20–25).
+  await owner.db
+    .execute(sql`insert into analysis_results (library_id, content_hash, status, model, description, ocr_text, categories)
+    values (${B}, ${item.hash}, 'done', 'audit', 'Bsecret described scene', 'BSECRET OCR', '{Food}')`);
+  await owner.db.execute(
+    sql`insert into analysis_tags (library_id, content_hash, tag) values (${B}, ${item.hash}, 'bsecret-suggested')`,
+  );
+  await owner.db
+    .execute(sql`insert into image_embeddings (library_id, content_hash, embedding, model)
+    values (${B}, ${item.hash}, (select array_agg(0.01)::halfvec(512) from generate_series(1, 512)), 'audit')`);
+  const person = (
+    await owner.db.execute<{ id: string }>(
+      sql`insert into people (library_id, name) values (${B}, 'Bsecret Person') returning id`,
+    )
+  ).rows[0]!;
+  const unit = `[${Array.from({ length: 128 }, (_, i) => (i === 0 ? 1 : 0)).join(',')}]`;
+  const group = (
+    await owner.db.execute<{
+      id: string;
+    }>(sql`insert into face_groups (library_id, person_id, centroid, face_count)
+      values (${B}, ${person.id}, ${unit}::vector, 1) returning id`)
+  ).rows[0]!;
+  const face = (
+    await owner.db.execute<{
+      id: string;
+    }>(sql`insert into faces (library_id, content_hash, x, y, w, h, score, embedding, group_id)
+      values (${B}, ${item.hash}, 0.1, 0.1, 0.3, 0.3, 0.9, ${unit}::vector, ${group.id}) returning id`)
+  ).rows[0]!;
+  await owner.db.execute(
+    sql`insert into face_scans (library_id, content_hash, model, faces) values (${B}, ${item.hash}, 'audit', 1)`,
+  );
+  await owner.db.execute(
+    sql`insert into settings (library_id, key, value) values (${B}, 'facesEnabled', 'true'::jsonb)`,
+  );
+  await owner.db.execute(sql`insert into query_interpretations (library_id, key, model, query)
+    values (${B}, 'bsecret-key', 'audit', 'shows:"bsecret sentence"')`);
+
   Object.assign(secrets, {
+    person: person.id,
+    personName: 'Bsecret Person',
+    faceGroup: group.id,
+    face: face.id,
+    aiDescription: 'Bsecret described',
+    aiTag: 'bsecret-suggested',
+    ocr: 'BSECRET OCR',
+    sentence: 'bsecret sentence',
     libraryId: B,
     libraryName: 'Bsecret',
     accountId: yuki,
@@ -232,6 +282,14 @@ const body = () => {
     label: 'audit',
     title: 'audit',
     hashes: [secrets.hash],
+    into: secrets.faceGroup,
+    groupId: secrets.faceGroup,
+    a: secrets.faceGroup,
+    b: secrets.face,
+    name: 'audit',
+    hidden: true,
+    tag: 'audit-tag',
+    text: 'photos with someone today',
   };
 };
 
@@ -255,6 +313,9 @@ describe('cross-library audit (D10.5)', () => {
             secrets.upload,
             secrets.folder,
             secrets.tag,
+            secrets.faceGroup,
+            secrets.face,
+            secrets.person,
           ]
         : [''];
       for (const id of idChoices) {
@@ -300,7 +361,14 @@ describe('cross-library audit (D10.5)', () => {
     );
     const found: string[] = [];
     for (const route of gets) {
-      for (const id of [secrets.item, secrets.album, secrets.shareInvite, secrets.folder]) {
+      for (const id of [
+        secrets.item,
+        secrets.album,
+        secrets.shareInvite,
+        secrets.folder,
+        secrets.face,
+        secrets.faceGroup,
+      ]) {
         const url = route
           .slice(4)
           .replace(':libraryId', A)

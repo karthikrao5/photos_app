@@ -41,6 +41,24 @@ A virtual machine (or containers on a managed platform) with managed Postgres an
 
 Without Compose, run the images directly: one `migrate` job per release (`node dist/migrate.js && node dist/cli.js storage:init`), then any number of `api` (`node dist/server.js`, port 3001) and `worker` (`node dist/worker.js`) containers, and `web` (port 3000) with `API_INTERNAL_URL`. Route `/api/*` and `/dav*` to the API (no request timeout or buffering for `/dav*`: phone uploads stream large files) and everything else to `web`. The app containers write nothing to disk: run them with read-only filesystems and an in-memory `/tmp` of 512 MB.
 
+## Photo analysis and search
+
+Faces, image similarity and place names run inside the worker on the CPU, with models and data baked into the API image: nothing extra to deploy. Photo analysis (tags, categories, descriptions, text in photos) and sentence search need a model service (ADR-0015, D15.1); without one, everything else works.
+
+- **Self-hosted, with vLLM** on a machine with an NVIDIA GPU of 16–24 GB: `vllm serve Qwen/Qwen2.5-VL-7B-Instruct --max-model-len 8192`, then `ANALYSIS_BASE_URL=http://<host>:8000/v1` and `ANALYSIS_MODEL=Qwen/Qwen2.5-VL-7B-Instruct`. Expect about one photo per second; a first analysis of 100,000 photos takes a day or so.
+- **Self-hosted, with Ollama** (GPU, or Apple silicon; CPU works but is slow): `ollama pull qwen2.5vl:7b`, then `ANALYSIS_BASE_URL=http://<host>:11434/v1` and `ANALYSIS_MODEL=qwen2.5vl:7b`.
+- **Hosted:** any OpenAI-compatible endpoint with a vision model, with `ANALYSIS_API_KEY` and `ANALYSIS_HOSTING=hosted`. Every library's Settings then says photos leave the installation. `DEFAULT_ANALYSIS_ALLOWANCE` caps analyses per library per month, so a hosted bill stays bounded.
+
+What leaves the server in each setup:
+
+| | Self-hosted model service | Hosted model service | No model service |
+|---|---|---|---|
+| Photo previews (1024 px JPEG) | to your model host | to the provider | nothing |
+| Typed search sentences, with the library's people, album, tag and place names | to your model host | to the provider | nothing |
+| Faces, image embeddings, coordinates | never | never | never |
+
+The bundled Postgres image has **pgvector**; a managed one must offer it (see above).
+
 ## Auth0
 
 Any OpenID Connect provider works (ADR-0011, D11.1); these are the steps for Auth0.

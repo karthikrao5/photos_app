@@ -55,18 +55,19 @@ function filterSql(f: SearchFilter): SQL {
               where f.role = 'primary' and s.tag = ${v.toLowerCase()} and s.hidden_at is null)`;
         case 'person':
           // Curated or recognized (ADR-0016, D16.2; plan A14).
+          // The person's ids as a constant, so both halves of the view use their indexes.
           return sql`${items.id} in (select e.item_id from item_people_effective e
-            join people p on p.id = e.person_id where lower(p.name) = ${v.toLowerCase()})`;
+            where e.person_id = any(array(select id from people where lower(name) = ${v.toLowerCase()})))`;
         case 'album':
           return sql`exists (select 1 from album_items j join albums a on a.id = j.album_id
             where j.item_id = ${items.id} and lower(a.title) = ${v.toLowerCase()})`;
         case 'folder': {
           // A path ("2024/Japan", including its subfolders) or a folder name ("Japan").
           const path = v.replace(/^\/+|\/+$/g, '').toLowerCase();
-          return sql`exists (select 1 from files f join folders fo on fo.id = f.folder_id
-            where f.item_id = ${items.id}
-              and (lower(fo.path) = ${path} or lower(fo.path) like ${`${escapeLike(path)}/%`}
-                   or lower(fo.name) = ${path}))`;
+          // Matching folders first, then their photos: one pass, not a probe per photo.
+          return sql`${items.id} in (select f.item_id from folders fo join files f on f.folder_id = fo.id
+            where lower(fo.path) = ${path} or lower(fo.path) like ${`${escapeLike(path)}/%`}
+              or lower(fo.name) = ${path})`;
         }
         case 'camera':
           // Copied onto the item (refreshEffective), so no join over every library's metadata.
@@ -76,10 +77,9 @@ function filterSql(f: SearchFilter): SQL {
           // (ADR-0016, D16.3). Photos without a location match by analysis' place guess.
           const k = contains(foldPlace(v));
           return sql`(${items.effPlaceKey} like ${k}
-            or (${items.effLat} is null and exists (select 1 from files f
-              join analysis_results r on r.content_hash = f.content_hash
-              where f.item_id = ${items.id} and f.role = 'primary' and r.status = 'done'
-                and r.place_guess_key like ${k})))`;
+            or (${items.effLat} is null and ${items.id} in (select f.item_id from analysis_results r
+              join files f on f.content_hash = r.content_hash and f.role = 'primary'
+              where r.status = 'done' and r.place_guess_key like ${k})))`;
         }
         case 'category':
           return sql`${items.analysisCategories} @> array[${v.toLowerCase()}]::text[]`;

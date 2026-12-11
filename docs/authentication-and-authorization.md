@@ -81,6 +81,9 @@ There's no site-wide administrator account in the app. Tasks that affect the who
 | Create, edit and delete albums | ✓ | ✓ | — | — |
 | Reject, trash and restore | ✓ | ✓ | — | — |
 | Forget missing items | ✓ | ✓ | — | — |
+| See photo analysis results and suggested tags | ✓ | ✓ | ✓ | — |
+| Accept or hide suggested tags; see analysis progress and allowance | ✓ | ✓ | — | — |
+| Switch photo analysis on or off; re-analyze the library | ✓ | — | — | — |
 | Name, merge, move, remove and hide faces and face groups; confirm recognized people | ✓ | ✓ | — | — |
 | Scan indexed folders, or rescan them for new files | ✓ | — | — | — |
 | Change library settings, such as the default time zone | ✓ | — | — | — |

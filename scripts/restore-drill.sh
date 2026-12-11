@@ -31,7 +31,9 @@ oidc() { grep -E "^$1=" .env.auth0 | head -1 | cut -d= -f2-; }
 export E2E_RUN_ID="drill$(date +%s)$RANDOM" E2E_USER_FILE="$WORK/user.json"
 cat >"$WORK/env" <<ENV
 PHOTOS_DIR=$WORK/photos
-COMPOSE_PROFILES=db,storage
+COMPOSE_PROFILES=db,storage,fake-model
+ANALYSIS_BASE_URL=http://fake-model:8090/v1
+ANALYSIS_MODEL=fake-vision
 S3_ACCESS_KEY_ID=drill
 S3_SECRET_ACCESS_KEY=drill-storage-secret
 ORIGINALS_PROTECTION=copy
@@ -120,6 +122,13 @@ select 'membership', m.library_id, m.account_id, m.role from memberships m order
 select 'library', l.id, l.name, l.status, coalesce(l.quota_bytes::text,'') from libraries l order by 2;
 select 'settings', key, value::text from settings order by 2;
 select 'source', s.id, s.kind, s.name, coalesce(s.root_path,'') from sources s order by 2;
+select 'analysis', r.content_hash, r.status, r.model, coalesce(r.description,''), coalesce(r.ocr_text,''),
+  array_to_string(r.categories, ','), coalesce(r.place_guess,'') from analysis_results r order by 2;
+select 'aitag', t.content_hash, t.tag, t.hidden_at is not null from analysis_tags t order by 2, 3;
+select 'facegroup', g.id, coalesce(p.name,''), g.hidden, g.face_count from face_groups g
+  left join people p on p.id = g.person_id order by 2;
+select 'face', fa.id, fa.content_hash, fa.group_id, fa.removed, fa.pinned from faces fa order by 2;
+select 'embedding', e.content_hash, e.model from image_embeddings e order by 2;
 SQL
 }
 
@@ -158,6 +167,26 @@ api -X PATCH -H 'content-type: application/json' -d "{\"coverItemId\":\"${id[0]}
 code=$(post $L/invites "{\"label\":\"Grandma\",\"albumIds\":[\"$album\"]}" | json "d['code']")
 api -X PATCH -H 'content-type: application/json' -d '{"hemisphere":"south"}' "$BASE$L/settings" >/dev/null
 
+step "Photo analysis, a hidden suggestion and a named face group (ADR-0015, ADR-0016)"
+wait_for $L/analysis "d['waiting']==0 and d['done']>=12" 300
+read -r hash tag < <(psql_db -F ' ' -c "select content_hash, tag from analysis_tags order by 1, 2 limit 1")
+[[ -n $tag ]] || fail "no suggested tags after analysis"
+[[ $(api -o /dev/null -w '%{http_code}' -X PUT -H 'content-type: application/json' \
+  -d "{\"hash\":\"$hash\",\"tag\":\"$tag\",\"hidden\":true}" "$BASE$L/suggestions/hidden") == 204 ]] \
+  || fail "hiding a suggestion failed"
+api -X PUT -H 'content-type: application/json' -d '{"enabled":true}' "$BASE$L/faces" >/dev/null
+# The fixtures have no faces: one detected face is written directly, then named through the API.
+group=$(psql_db -c "
+  with g as (insert into face_groups (library_id, centroid, face_count)
+    values ('$lib_id', (select array_agg(case when i = 1 then 1 else 0 end)::vector(128) from generate_series(1, 128) i), 1)
+    returning id)
+  insert into faces (library_id, content_hash, x, y, w, h, score, embedding, group_id)
+  select '$lib_id', '$hash', 0.2, 0.2, 0.3, 0.3, 0.9,
+    (select array_agg(case when i = 1 then 1 else 0 end)::vector(128) from generate_series(1, 128) i), g.id from g
+  returning group_id" | head -1)
+[[ $(api -o /dev/null -w '%{http_code}' -X PATCH -H 'content-type: application/json' \
+  -d '{"name":"Drill Person","hidden":false}' "$BASE$L/face-groups/$group") == 200 ]] || fail "naming the face group failed"
+
 step "Uploading a photo over WebDAV (ADR-0012, D12.3)"
 dp=$(post /api/device-passwords "{\"label\":\"Drill phone\",\"libraryId\":\"$lib_id\"}")
 dp_cred="$(printf '%s' "$dp" | json "d['username']"):$(printf '%s' "$dp" | json "d['password']")"
@@ -179,6 +208,8 @@ upload_item=$(psql_db -c "select i.id from items i join files f on f.id = i.prim
 fingerprint >"$WORK/before.txt"
 [[ $(grep -c '^op|' "$WORK/before.txt") -ge 8 ]] || fail "expected edit history: $(grep '^op|' "$WORK/before.txt")"
 grep -q '^invite|' "$WORK/before.txt" || fail "no invite in the fingerprint"
+grep -q '^facegroup|.*|Drill Person|' "$WORK/before.txt" || fail "no named face group in the fingerprint"
+grep -q '^aitag|.*|t$' "$WORK/before.txt" || fail "no hidden suggestion in the fingerprint"
 printf '  %s rows fingerprinted (%s items, %s history operations)\n' "$(wc -l <"$WORK/before.txt")" \
   "$(grep -c '^item|' "$WORK/before.txt")" "$(grep -c '^op|' "$WORK/before.txt")"
 

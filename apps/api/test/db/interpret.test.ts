@@ -38,7 +38,7 @@ const interpret = (text: string, withModel = true) =>
 beforeAll(async () => {
   fake = await startFakeModel();
   await owner.db.execute(
-    sql`truncate items, files, folders, extracted_metadata, scan_runs, scan_entries, file_events, derivatives, people, query_interpretations cascade`,
+    sql`truncate items, files, folders, extracted_metadata, scan_runs, scan_entries, file_events, derivatives, people, tags, albums, query_interpretations cascade`,
   );
   await fx.attachFolder(owner.db, TEST_LIBRARY_ID);
   await fx.photo('a.jpg', 1, { taken: '2024:05:01 10:00:00' });

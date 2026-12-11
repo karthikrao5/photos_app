@@ -136,6 +136,24 @@ describe('invite codes (ADR-0009 D9.3–D9.5)', () => {
     const stored = await db.execute<{ code_hash: string }>(sql`select code_hash from invites`);
     expect(stored.rows[0]!.code_hash).not.toContain(code.replace(/-/g, ''));
 
+    // Photo analysis and a recognized person on the shared photo (ADR-0015, ADR-0016): share
+    // viewers see neither (D16.2), only the curated People.
+    await db.execute(sql`
+      with a as (select f.library_id, f.content_hash from files f where f.path = 'a.jpg'),
+      r as (insert into analysis_results (library_id, content_hash, status, model, description, ocr_text, categories)
+        select library_id, content_hash, 'done', 'test', 'Secret described scene', 'OCR SECRET', '{Food}' from a),
+      t as (insert into analysis_tags (library_id, content_hash, tag) select library_id, content_hash, 'ai-secret-tag' from a),
+      p as (insert into people (library_id, name) select library_id, 'Recognized Bob' from a returning id, library_id),
+      g as (insert into face_groups (library_id, person_id, centroid, face_count)
+        select p.library_id, p.id, (select array_agg(case when i = 1 then 1 else 0 end)::vector(128) from generate_series(1, 128) i), 1 from p
+        returning id, library_id)
+      insert into faces (library_id, content_hash, x, y, w, h, score, embedding, group_id)
+      select g.library_id, a.content_hash, 0.1, 0.1, 0.3, 0.3, 0.9,
+        (select array_agg(case when i = 1 then 1 else 0 end)::vector(128) from generate_series(1, 128) i), g.id
+      from g, a`);
+    await db.execute(sql`update items i set search_text = s.text
+      from photos_search_texts(array(select id from items)) s where i.id = s.id`);
+
     expect((await s.redeem('WRONG-CODE-XXXX')).res.statusCode).toBe(404);
     const { res, cookie } = await s.redeem(code.toLowerCase().replace(/-/g, ' '));
     expect(res.statusCode).toBe(200);
@@ -185,6 +203,12 @@ describe('invite codes (ADR-0009 D9.3–D9.5)', () => {
       'path',
       'lat',
       'tags',
+      'Secret described',
+      'OCR SECRET',
+      'ai-secret-tag',
+      'Food',
+      'Recognized Bob',
+      'faces',
     ])
       expect(body).not.toContain(forbidden);
 
