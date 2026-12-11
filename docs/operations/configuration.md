@@ -64,6 +64,7 @@ Every setting, as an environment variable. With Docker Compose, put them in `.en
 |---|---|---|---|
 | `MODELS_DIR` | `./models` (`/app/models` in the image) | api, worker | The CLIP model files (`clip/`). The image includes them |
 | `EMBED_CONCURRENCY` | `2` | worker | Image embeddings each worker makes at once (CPU) |
+| `FACE_CONCURRENCY` | `1` | worker | Photos each worker checks for faces at once (CPU), in libraries with face recognition on |
 
 ## Place names (ADR-0016, D16.3)
 

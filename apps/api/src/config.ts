@@ -150,6 +150,8 @@ const Env = z.object({
     .transform((v) => (v ? v : undefined)),
   /** Image embeddings made at once by each worker (CPU-bound). */
   EMBED_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+  /** Photos scanned for faces at once, per worker (ADR-0016, D16.1). */
+  FACE_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(1),
   /**
    * Where the GeoNames place files are (ADR-0016, D16.3). Defaults to ./geonames: baked into
    * the API image; `pnpm --filter @photos/api places:fetch` for development.

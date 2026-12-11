@@ -89,6 +89,10 @@ Phones back up over WebDAV (ADR-0012, D12.3) with a backup app, signing in with 
 
 The worker computes what every photo looks like with CLIP ViT-B/32 (MIT), on the CPU, from its preview: nothing leaves the server, and it runs whether or not photo analysis is on (ADR-0016, D16.4). `shows:"dog on a beach"` in search puts the best matches first; **More like this** in the viewer finds similar-looking photos (D16.5). The model files (about 150 MB, pinned by checksum) are in the API image; for development, `pnpm --filter @photos/api models:fetch`. Postgres needs the [pgvector](https://github.com/pgvector/pgvector) extension: the bundled database has it.
 
+## Face recognition
+
+Off for a new library. An admin switches it on in Settings → Faces: the worker then finds faces in every photo with YuNet and SFace (OpenCV model zoo, MIT and Apache 2.0, bundled in the image, run on the CPU) and groups faces that look alike. Editors name each group once in the People view, merge "Same person?" groups and take wrong faces out; `person:` and plain-word searches then find the person's photos. Faces never leave the server, whatever model service photo analysis uses, and switching it off deletes all face data. `FACE_CONCURRENCY` sets how many photos each worker checks at once.
+
 ## Place names
 
 Photos with a location are named offline from [GeoNames](https://www.geonames.org) data (cities with 1,000+ people, their regions and countries; CC BY 4.0), baked into the API image and loaded by the migrate step: no coordinates leave the server (ADR-0016, D16.3). A city within 50 km names the photo; up to 200 km, only its region and country. `place:` searches them, ignoring accents. For development, `pnpm --filter @photos/api places:fetch` downloads the files, and `pnpm db:migrate` loads them.

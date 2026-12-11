@@ -29,6 +29,14 @@ import { queueNewPhoto, sweepAnalysis } from './analysis/analyze.ts';
 import { analyzePhoto } from './analysis/job.ts';
 import { createImageEmbedder, modelsDir } from './similarity/clip.ts';
 import { embedPhoto, queueEmbeddings, sweepEmbeddings } from './similarity/embed.ts';
+import { createFaceEngine } from './faces/engine.ts';
+import {
+  facesEnabled,
+  proposeMerges,
+  queueFaceScans,
+  scanFaces,
+  sweepFaces,
+} from './faces/faces.ts';
 import { checkBackups, protectOriginals, recordProtection } from './backups/protection.ts';
 
 // Background worker: runs from the same image as the API with a different command, so it can
@@ -165,6 +173,8 @@ await boss.work<{ hash: string; libraryId: string }>(
     // embed it for image similarity (ADR-0016, D16.4).
     if (model) await queueNewPhoto(lib, boss, job.data.hash);
     await queueEmbeddings(boss, [job.data.hash], 10);
+    // And find its faces, if the library has face recognition on (ADR-0016, D16.1).
+    if (await facesEnabled(lib)) await queueFaceScans(boss, [job.data.hash], 10);
   }),
 );
 
@@ -187,6 +197,36 @@ await boss.work(Queues.embedSweep, async () => {
 });
 await boss.schedule(Queues.embedSweep, '17 * * * *');
 await boss.send(Queues.embedSweep, {});
+
+// Faces (ADR-0016, D16.1, D16.2): YuNet and SFace on the CPU, in libraries that switched it on.
+const faceEngine = await createFaceEngine(modelsDir(config.MODELS_DIR));
+await boss.work<{ hash: string; libraryId: string }>(
+  Queues.faces,
+  { localConcurrency: config.FACE_CONCURRENCY, burstWhenReadyExceeds: 4 },
+  inLibraryScope(pool, async (job) => {
+    await scanFaces(lib, blob, faceEngine, job.data.libraryId, job.data.hash);
+  }),
+);
+const approvedLibraries = async () =>
+  (await admin.db.execute<{ id: string }>(sql`select id from libraries where status = 'approved'`))
+    .rows;
+await boss.work(Queues.faceSweep, async () => {
+  for (const { id } of await approvedLibraries()) {
+    const n = await withLibrary(pool, id, null, () => sweepFaces(lib, boss));
+    if (n) console.log(`queued face detection of ${n} photos in library ${id}`);
+  }
+});
+await boss.schedule(Queues.faceSweep, '27 * * * *');
+await boss.send(Queues.faceSweep, {});
+// "Same person?" proposals, nightly (A13).
+await boss.work(Queues.faceMerges, async () => {
+  for (const { id } of await approvedLibraries()) {
+    await withLibrary(pool, id, null, async () => {
+      if (await facesEnabled(lib)) await proposeMerges(lib);
+    });
+  }
+});
+await boss.schedule(Queues.faceMerges, '41 3 * * *');
 
 // Photo analysis (ADR-0015): one model request per photo, ANALYSIS_CONCURRENCY at a time.
 const ANALYSIS_RETRIES = 3;

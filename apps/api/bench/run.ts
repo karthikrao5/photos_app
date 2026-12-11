@@ -89,6 +89,7 @@ const app = await buildApp({
   members: { members: unused, redeem: unused, publicUrl: 'http://localhost' },
   uploads: unused,
   analysis: unused,
+  faces: unused,
   suggestions: unused,
 });
 const { token } = await sessions.create({ accountId: library.adminAccountId }, 'bench');

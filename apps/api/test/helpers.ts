@@ -307,6 +307,13 @@ export async function buildTestApp(
       similarity: unavailable,
       interpret: unavailable,
     },
+    faces: overrides.faces ?? {
+      progress: unavailable,
+      setEnabled: unavailable,
+      people: unavailable,
+      crop: unavailable,
+      actions: new Proxy({}, { get: () => unavailable }) as never,
+    },
     uploads: overrides.uploads ?? {
       db: new Proxy({}, { get: () => unavailable }) as never,
       store: new Proxy({}, { get: () => unavailable }) as never,

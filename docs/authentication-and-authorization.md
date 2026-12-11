@@ -74,14 +74,17 @@ There's no site-wide administrator account in the app. Tasks that affect the who
 | Search the library | ✓ | ✓ | ✓ | — |
 | Download originals | ✓ | ✓ | ✓ | — |
 | See titles, captions, dates and people | ✓ | ✓ | ✓ | ✓ |
+| See recognized people and the People view | ✓ | ✓ | ✓ | — |
 | See tags, location, camera details and file paths | ✓ | ✓ | ✓ | — |
 | See rejected and trashed items | ✓ | ✓ | ✓ | — |
 | Curate: edit metadata, triage, bulk edit, undo | ✓ | ✓ | — | — |
 | Create, edit and delete albums | ✓ | ✓ | — | — |
 | Reject, trash and restore | ✓ | ✓ | — | — |
 | Forget missing items | ✓ | ✓ | — | — |
+| Name, merge, move, remove and hide faces and face groups; confirm recognized people | ✓ | ✓ | — | — |
 | Scan indexed folders, or rescan them for new files | ✓ | — | — | — |
 | Change library settings, such as the default time zone | ✓ | — | — | — |
+| Switch face recognition on or off | ✓ | — | — | — |
 | Create device passwords for phone backup | ✓ | ✓ | — | — |
 | Create, change and delete share codes | ✓ | ✓ | — | — |
 | See storage usage and quota warnings | ✓ | ✓ | — | — |
@@ -89,7 +92,7 @@ There's no site-wide administrator account in the app. Tasks that affect the who
 | Change members' roles, remove members | ✓ | — | — | — |
 | Delete the library | ✓ | — | — | — |
 
-*ADR-0013, D13.1; ADR-0010, D10.4; ADR-0006, D6.4*
+*ADR-0013, D13.1; ADR-0010, D10.4; ADR-0006, D6.4; ADR-0016, D16.1, D16.2*
 
 Every role sees **only the libraries it belongs to**.
 

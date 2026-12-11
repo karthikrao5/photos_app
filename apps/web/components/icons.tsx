@@ -132,3 +132,14 @@ export function UploadIcon({ size = 18 }: { size?: number }) {
     </Svg>
   );
 }
+
+export function PeopleIcon({ size }: { size?: number }) {
+  return (
+    <Svg size={size}>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+      <circle cx="17" cy="9" r="2.5" />
+      <path d="M16 14.2a5 5 0 0 1 5.5 5.8" />
+    </Svg>
+  );
+}

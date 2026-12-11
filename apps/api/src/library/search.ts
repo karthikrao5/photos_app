@@ -54,8 +54,9 @@ function filterSql(f: SearchFilter): SQL {
               select f.item_id from analysis_tags s join files f on f.content_hash = s.content_hash
               where f.role = 'primary' and s.tag = ${v.toLowerCase()} and s.hidden_at is null)`;
         case 'person':
-          return sql`exists (select 1 from item_people j join people p on p.id = j.person_id
-            where j.item_id = ${items.id} and lower(p.name) = ${v.toLowerCase()})`;
+          // Curated or recognized (ADR-0016, D16.2; plan A14).
+          return sql`${items.id} in (select e.item_id from item_people_effective e
+            join people p on p.id = e.person_id where lower(p.name) = ${v.toLowerCase()})`;
         case 'album':
           return sql`exists (select 1 from album_items j join albums a on a.id = j.album_id
             where j.item_id = ${items.id} and lower(a.title) = ${v.toLowerCase()})`;

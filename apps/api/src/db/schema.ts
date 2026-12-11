@@ -20,7 +20,9 @@ import {
   unique,
   uniqueIndex,
   halfvec,
+  real,
   uuid,
+  vector,
 } from 'drizzle-orm/pg-core';
 
 /**
@@ -1079,4 +1081,106 @@ export const queryInterpretations = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.libraryId, t.key] })],
+);
+
+/**
+ * Face recognition (ADR-0016, D16.1, D16.2), on only when the library's admin switches it on.
+ * Faces are found per photo content, on the server; similar faces form groups, and a named
+ * group is linked to a person. Switching it off deletes all four tables' rows.
+ */
+export const faceScans = pgTable(
+  'face_scans',
+  {
+    libraryId: libraryId(),
+    contentHash: text().notNull(),
+    model: text().notNull(),
+    faces: smallint().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.libraryId, t.contentHash] })],
+);
+
+export const faceGroups = pgTable(
+  'face_groups',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    libraryId: childLibraryId(),
+    /** Set when an editor names the group: it stands for this person (D16.2). */
+    personId: uuid(),
+    /** Marked by an editor as not to be shown (strangers, posters). */
+    hidden: boolean().notNull().default(false),
+    /** The mean of its faces' embeddings; new faces join the nearest group (A13). */
+    centroid: vector({ dimensions: 128 }).notNull(),
+    faceCount: integer().notNull().default(0),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    libraryKey('face_groups', t),
+    foreignKey({
+      name: 'face_groups_person_id_fk',
+      columns: [t.libraryId, t.personId],
+      foreignColumns: [people.libraryId, people.id],
+    }).onDelete('set null (person_id)' as 'set null'),
+    index().on(t.personId),
+    index('face_groups_centroid_idx').using('hnsw', t.centroid.op('vector_cosine_ops')),
+  ],
+);
+
+export const faces = pgTable(
+  'faces',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    libraryId: childLibraryId(),
+    contentHash: text().notNull(),
+    /** Fractions of the photo's width and height. */
+    x: real().notNull(),
+    y: real().notNull(),
+    w: real().notNull(),
+    h: real().notNull(),
+    score: real().notNull(),
+    embedding: vector({ dimensions: 128 }).notNull(),
+    groupId: uuid(),
+    /** Removed from its group by an editor: it stands for nobody and isn't regrouped. */
+    removed: boolean().notNull().default(false),
+    /** Put in its group by an editor (moved): kept there. */
+    pinned: boolean().notNull().default(false),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    libraryKey('faces', t),
+    foreignKey({
+      name: 'faces_group_id_fk',
+      columns: [t.libraryId, t.groupId],
+      foreignColumns: [faceGroups.libraryId, faceGroups.id],
+    }).onDelete('set null (group_id)' as 'set null'),
+    index().on(t.contentHash),
+    index().on(t.groupId),
+  ],
+);
+
+/** "Same person?" proposals: two groups whose faces look alike (A13), until decided. */
+export const faceMergeProposals = pgTable(
+  'face_merge_proposals',
+  {
+    libraryId: childLibraryId(),
+    groupA: uuid().notNull(),
+    groupB: uuid().notNull(),
+    distance: real().notNull(),
+    dismissed: boolean().notNull().default(false),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.libraryId, t.groupA, t.groupB] }),
+    foreignKey({
+      name: 'face_merge_proposals_a_fk',
+      columns: [t.libraryId, t.groupA],
+      foreignColumns: [faceGroups.libraryId, faceGroups.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'face_merge_proposals_b_fk',
+      columns: [t.libraryId, t.groupB],
+      foreignColumns: [faceGroups.libraryId, faceGroups.id],
+    }).onDelete('cascade'),
+    check('face_merge_proposals_order', sql`${t.groupA} < ${t.groupB}`),
+  ],
 );

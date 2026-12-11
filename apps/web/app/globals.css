@@ -1938,3 +1938,40 @@ label.button.disabled {
   font: inherit;
   cursor: text;
 }
+
+/* The People view (ADR-0016, D16.2). */
+.people-grid {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 1rem;
+}
+.person-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  text-align: center;
+  color: inherit;
+  text-decoration: none;
+}
+.person-card img,
+.person-card .person-blank,
+.proposal img {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--muted-bg, #8882);
+}
+.proposal img {
+  width: 64px;
+  height: 64px;
+}
+.person-card .person-name {
+  font-weight: 600;
+}
+.person-card input {
+  width: 120px;
+}

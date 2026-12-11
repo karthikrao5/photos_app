@@ -53,6 +53,13 @@ const app = await buildApp({
     similarity: unused,
     interpret: unused,
   },
+  faces: {
+    progress: unused,
+    setEnabled: unused,
+    people: unused,
+    crop: unused,
+    actions: new Proxy({}, { get: () => unused }) as never,
+  },
   uploads: {
     db: new Proxy({}, { get: () => unused }) as never,
     store: new Proxy({}, { get: () => unused }) as never,

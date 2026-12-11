@@ -1,3 +1,4 @@
+import { facesOf } from '../faces/faces.ts';
 import type { Readable } from 'node:stream';
 import type { CuratedValues, GridItem, ItemDetail, TimelineIndex } from '@photos/shared';
 import { and, asc, desc, eq, isNull, type SQL, sql } from 'drizzle-orm';
@@ -210,6 +211,7 @@ export function createBrowseApi(
         .orderBy(asc(sql`lower(${people.name})`));
       const zone = resolveZone(it.curTimeZone, ex?.takenOffsetMinutes ?? null, await defaultZone());
       const suggestions = primary ? await suggestionsFor(db, primary.contentHash) : null;
+      const faceRows = primary ? await facesOf(db, primary.contentHash) : [];
       const events = await db
         .select()
         .from(fileEvents)
@@ -265,6 +267,12 @@ export function createBrowseApi(
             }
           : null,
         suggestions,
+        faces: faceRows.map((f) => ({
+          id: f.id,
+          box: f.box,
+          groupId: f.groupId,
+          person: f.personId ? { id: f.personId, name: f.name! } : null,
+        })),
         files: fileRows.map((f) => ({
           id: f.id,
           path: f.path,

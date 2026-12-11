@@ -29,7 +29,7 @@ export async function vocabulary(db: Db): Promise<Vocabulary> {
   const names = async (q: ReturnType<typeof sql>) =>
     (await db.execute<{ name: string }>(q)).rows.map((r) => r.name);
   const [people, albums, tags, places] = await Promise.all([
-    names(sql`select p.name from people p left join item_people j on j.person_id = p.id
+    names(sql`select p.name from people p left join item_people_effective j on j.person_id = p.id
       group by p.id order by count(j.item_id) desc, p.name limit ${LIMIT}`),
     names(sql`select a.title as name from albums a left join album_items j on j.album_id = a.id
       group by a.id order by count(j.item_id) desc, a.title limit ${LIMIT}`),

@@ -52,7 +52,7 @@ RUN curl -fsSLO ${GEONAMES_URL}/cities1000.zip \
 FROM base AS models
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
-COPY apps/api/scripts/fetch-models.sh apps/api/scripts/clip-models.sha256 /scripts/
+COPY apps/api/scripts/fetch-models.sh apps/api/scripts/clip-models.sha256 apps/api/scripts/face-models.sha256 /scripts/
 RUN bash /scripts/fetch-models.sh /models
 
 FROM node:${NODE_VERSION}-trixie-slim AS api

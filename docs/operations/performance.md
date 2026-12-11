@@ -70,6 +70,10 @@ The perf run backs up 1,000 small JPEGs (about 30 KB each) to library B over Web
 
 Upload processing and thumbnails run in the worker (`WORKER_CONCURRENCY=4`). While more than 4 jobs are waiting, workers fetch continuously instead of polling every 2 s. Real phone photos are 2–10 MB each, so uploads are limited by the network, and thumbnails by the CPU decoding full-size images.
 
+## Face detection throughput
+
+Face detection and embeddings (ADR-0016, D16.1) on 2048 px previews of the public-domain test portraits (`models:fetch`), pinned to one CPU core of the 12-thread desktop: **131 ms per photo, about 7.6 photos per second per core** (30 previews, 39 faces). A library of 100,000 photos takes roughly 3.7 hours on one core; `FACE_CONCURRENCY` runs more at once. Photos without faces are faster: only detection runs.
+
 ## Browser checks
 
 Run by `SMOKE_PERF=1 scripts/smoke.sh` (`apps/web/e2e/perf/scale.spec.ts`), against the production web build:

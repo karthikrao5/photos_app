@@ -1,7 +1,7 @@
 'use client';
 
 import type { DateInput, ItemDetail, ItemHistoryResponse } from '@photos/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useLibrary } from '@/lib/use-library';
@@ -125,6 +125,59 @@ function InlineText({
   );
 }
 
+/**
+ * People recognized by face (ADR-0016, D16.2), apart from the curated People: an editor can
+ * confirm one (adding them to People, in the history) or take the face out of its group.
+ */
+function RecognizedPeople({
+  d,
+  canEdit,
+  onConfirm,
+}: {
+  d: ItemDetail;
+  canEdit: boolean;
+  onConfirm: (name: string) => void;
+}) {
+  const qc = useQueryClient();
+  const curated = new Set(d.curated.people.map((p) => p.id));
+  const recognized = d.faces.filter((f) => f.person && !curated.has(f.person.id));
+  if (!recognized.length) return null;
+  return (
+    <Field label="Recognized">
+      <ul className="recognized" data-testid="recognized-people">
+        {recognized.map((f) => (
+          <li key={f.id} className="row tight">
+            <span>{f.person!.name}</span>
+            {canEdit && (
+              <>
+                <button
+                  type="button"
+                  className="small"
+                  title={`Add ${f.person!.name} to People`}
+                  onClick={() => onConfirm(f.person!.name)}
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  className="small"
+                  title={`This isn’t ${f.person!.name}`}
+                  onClick={async () => {
+                    await api.POST('/api/faces/{id}/remove', { params: { path: { id: f.id } } });
+                    void qc.invalidateQueries({ queryKey: ['item'] });
+                  }}
+                >
+                  Not {f.person!.name}
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Field>
+  );
+}
+
 /** Image info, curated fields, extracted metadata, files and history (ADR-0004, D4.4). */
 export function DetailPanel({ d }: { d: ItemDetail }) {
   const lib = useLibrary();
@@ -240,6 +293,11 @@ export function DetailPanel({ d }: { d: ItemDetail }) {
             c.people.map((t) => t.name).join(', ') || '—'
           )}
         </Field>
+        <RecognizedPeople
+          d={d}
+          canEdit={canEdit}
+          onConfirm={(name) => save({ addPeople: [name] })}
+        />
 
         <Field
           label="Date"

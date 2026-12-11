@@ -32,6 +32,7 @@ import type { DevicePasswordService } from './devices/device-passwords.ts';
 import { devicePasswordRoutes } from './routes/device-passwords.ts';
 import { uploadRoutes } from './routes/uploads.ts';
 import { type AnalysisApi, analysisRoutes } from './routes/analysis.ts';
+import { type FacesApi, faceRoutes } from './routes/faces.ts';
 import { type SuggestionsApi, suggestionRoutes } from './routes/suggestions.ts';
 import type { UploadDeps } from './library/uploads.ts';
 import { systemRoutes, type SystemRoutesOptions } from './routes/system.ts';
@@ -53,6 +54,7 @@ export interface AppDeps extends SystemRoutesOptions {
   uploads: UploadDeps;
   /** Photo analysis (ADR-0015). */
   analysis: AnalysisApi;
+  faces: FacesApi;
   /** Accepting and hiding analysis suggestions (ADR-0015, D15.3). */
   suggestions: SuggestionsApi;
   /** Phone backup (ADR-0011 D11.4, ADR-0012 D12.3); left out in tests that don't need it. */
@@ -152,6 +154,7 @@ export async function buildApp(deps: AppDeps) {
       await lib.register(libraryRoutes, { library: deps.library });
       await lib.register(uploadRoutes, { uploads: deps.uploads });
       await lib.register(analysisRoutes, { analysis: deps.analysis });
+      await lib.register(faceRoutes, { faces: deps.faces });
       await lib.register(suggestionRoutes, { suggestions: deps.suggestions });
       await lib.register(browseRoutes, { browse: deps.browse, photosDirHost: deps.photosDirHost });
       await lib.register(mediaRoutes, { browse: deps.browse });

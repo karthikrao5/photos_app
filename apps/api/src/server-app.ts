@@ -16,10 +16,18 @@ import { createCurationApi } from './library/curation.ts';
 import { acceptSuggestedTag, setSuggestionHidden } from './library/suggestions.ts';
 import { getSettings } from './library/settings.ts';
 import { createOriginals } from './library/originals.ts';
-import { createBlobStore } from './storage/blob-store.ts';
+import { createBlobStore, keys } from './storage/blob-store.ts';
 import { originalStoreFor } from './storage/originals-config.ts';
 import { createModelClient } from './analysis/model-client.ts';
 import { interpretSentence } from './analysis/interpret.ts';
+import {
+  createFaceActions,
+  faceBox,
+  faceProgress,
+  peopleView,
+  setFacesEnabled,
+} from './faces/faces.ts';
+import { cropFace } from './faces/crop.ts';
 import { analysisProgress, setAnalysisEnabled, startReanalysis } from './analysis/analyze.ts';
 import { sql } from 'drizzle-orm';
 import { createHmac } from 'node:crypto';
@@ -30,7 +38,7 @@ import { createMembersService, redeemLibraryInvite } from './library/members.ts'
 import { createInviteService, findInviteByCode } from './sharing/invites.ts';
 import { createLibrariesService } from './library/libraries.ts';
 import { libraryJob } from './jobs/library-jobs.ts';
-import { scopedDb, withAccount, withLibrary } from './db/scope.ts';
+import { currentLibraryId, scopedDb, withAccount, withLibrary } from './db/scope.ts';
 import { signInSettings, storageSettings } from './config.ts';
 import { createSystemChecks, WORKER_STALE_AFTER_MS } from './system/checks.ts';
 import { createDevicePasswordService, verifyDevicePassword } from './devices/device-passwords.ts';
@@ -143,6 +151,18 @@ export async function buildServerApp(
           },
           text,
         ),
+    },
+    faces: {
+      progress: () => faceProgress(lib),
+      setEnabled: (enabled) => setFacesEnabled(lib, boss, enabled),
+      people: (opts) => peopleView(lib, opts),
+      actions: createFaceActions(lib),
+      crop: async (faceId) => {
+        const f = await faceBox(lib, faceId);
+        if (!f) return null;
+        const preview = await blob.getBuffer(keys.derived(currentLibraryId(), f.hash, 'preview'));
+        return cropFace(preview, f);
+      },
     },
     browse,
     curation,

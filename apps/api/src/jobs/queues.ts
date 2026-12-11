@@ -14,6 +14,9 @@ export const Queues = {
   analysisSweep: 'analysis.sweep',
   embed: 'similarity.embed',
   embedSweep: 'similarity.sweep',
+  faces: 'faces.scan',
+  faceSweep: 'faces.sweep',
+  faceMerges: 'faces.propose-merges',
 } as const;
 
 type QueueName = (typeof Queues)[keyof typeof Queues];
@@ -45,6 +48,10 @@ const queueOptions: Record<QueueName, Omit<Queue, 'name'>> = {
   // Image embeddings (ADR-0016, D16.4): local and cheap; a few retries for a passing failure.
   [Queues.embed]: { retryLimit: 2, retryDelay: 30, expireInSeconds: 600 },
   [Queues.embedSweep]: { policy: 'singleton', retryLimit: 0 },
+  // Faces (ADR-0016, D16.1): local, like embeddings.
+  [Queues.faces]: { retryLimit: 2, retryDelay: 30, expireInSeconds: 600 },
+  [Queues.faceSweep]: { policy: 'singleton', retryLimit: 0 },
+  [Queues.faceMerges]: { policy: 'singleton', retryLimit: 0 },
 };
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {

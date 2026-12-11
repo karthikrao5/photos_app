@@ -185,6 +185,19 @@ export const ItemDetail = z.object({
   events: z.array(ItemEvent),
   /** Null until the photo is analyzed, or without analysis (ADR-0015). */
   suggestions: ItemSuggestions.nullable(),
+  /**
+   * Faces found in the photo (ADR-0016, D16.2): `person` set when the face's group is named.
+   * Recognized people are those not already in the curated People. Empty with face
+   * recognition off.
+   */
+  faces: z.array(
+    z.object({
+      id: z.string(),
+      box: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }),
+      groupId: z.string().nullable(),
+      person: z.object({ id: z.string(), name: z.string() }).nullable(),
+    }),
+  ),
 });
 export type ItemDetail = z.infer<typeof ItemDetail>;
 

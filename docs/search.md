@@ -25,7 +25,7 @@ Three or more words that aren't typed filters are a sentence: "Photos in Paris f
 | Filter | Matches |
 | --- | --- |
 | `tag:beach` | Items tagged exactly "beach" (case-insensitive), or with "beach" as a suggested tag that isn't hidden. Autocomplete marks suggested tags. |
-| `person:Anna` (or `people:`) | Items with that person. |
+| `person:Anna` (or `people:`) | Items with that person: in the curated People, or recognized by face in a group named Anna (ADR-0016, D16.2). Plain words match recognized people too. |
 | `album:"Japan 2024"` | Items in the album with that exact title. |
 | `folder:2024/Trips` | Items with a file in that folder or any folder under it. `folder:Trips` also matches any folder named "Trips". |
 | `camera:iphone` | Camera make or model contains the text. |
