@@ -7,6 +7,7 @@
  * session for one of the library's admins, against the dev database, using the same requests the web app makes. Exits non-zero
  * if any target is missed.
  */
+import { createTextEmbedder, modelsDir } from '../src/similarity/clip.ts';
 import { writeFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { buildApp } from '../src/app.ts';
@@ -74,7 +75,13 @@ const app = await buildApp({
     inAccount: (accountId, fn) => withAccount(pool, accountId, fn),
   },
   library: unused,
-  browse: createBrowseApi(lib, originals, blob),
+  browse: createBrowseApi(
+    lib,
+    originals,
+    blob,
+    undefined,
+    createTextEmbedder(modelsDir(process.env.MODELS_DIR)),
+  ),
   curation: createCurationApi(lib, config.TZ),
   organize: unused,
   maintenance: unused,
@@ -187,11 +194,57 @@ const queries = [
   'fav -tag:work',
   'lisbon',
   'caption',
+  'place:lisbon',
+  'category:food',
 ];
 for (const q of queries) {
   await measure(`Search: ${q}`, 300, Math.max(5, Math.floor(RUNS / 2)), async () => {
     await call('GET', `/api/lists/search?q=${encodeURIComponent(q)}&offset=0&limit=500`);
   });
+}
+
+// ---- Ranked search (ADR-0016, D16.4, D16.5; plan target < 500 ms) ----
+const [anyItem] = (
+  (await call('GET', '/api/lists/search?q=fav&offset=0&limit=1')) as { items: { id: string }[] }
+).items;
+// The first description loads the text model; time it apart from the target.
+await call('GET', `/api/lists/search?q=${encodeURIComponent('shows:warmup')}&limit=1`);
+for (const q of [
+  'shows:"dog on a beach"',
+  'shows:"birthday cake" date:2019',
+  `similar:${anyItem!.id}`,
+  `similar:${anyItem!.id} tag:beach`,
+]) {
+  await measure(
+    `Ranked: ${q.replace(/[0-9a-f-]{36}/, '<item>')}`,
+    500,
+    Math.max(5, Math.floor(RUNS / 2)),
+    async () => {
+      await call('GET', `/api/lists/search?q=${encodeURIComponent(q)}&offset=0&limit=500`);
+    },
+  );
+}
+
+// Seeded photos share a few contents, so the searches above rank few distinct vectors. This
+// times the exact ranking of 100k distinct image embeddings by itself (one connection, a
+// temp table: no parallel workers), the part a real 100k library adds.
+{
+  const raw = createDb(adminDatabaseUrl(config));
+  const c = await raw.pool.connect();
+  try {
+    await c.query(`create temp table bench_vectors as
+      select n, (select array_agg(random() - 0.5) from generate_series(1, 512) g where t.n is not null)::halfvec(512) as e
+      from generate_series(1, 100000) t(n)`);
+    await c.query('analyze bench_vectors');
+    await measure('Ranked: 100k distinct embeddings, exact', 300, 5, async () => {
+      await c.query(
+        'select n from bench_vectors order by e <=> (select e from bench_vectors where n = 5) limit 500',
+      );
+    });
+  } finally {
+    c.release();
+    await raw.pool.end();
+  }
 }
 
 // ---- Counts (D4.1): the navigation's Inbox/Trash/Missing badges ----

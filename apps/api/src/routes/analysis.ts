@@ -8,6 +8,8 @@ export interface AnalysisApi {
   progress(): Promise<AnalysisProgress>;
   setEnabled(enabled: boolean): Promise<void>;
   reanalyze(): Promise<number>;
+  /** Image embeddings made so far (ADR-0016, D16.4): local, for every library. */
+  similarity(): Promise<{ total: number; done: number }>;
 }
 
 const Status = z.object({
@@ -39,6 +41,19 @@ export const analysisRoutes: FastifyPluginAsyncZod<{ analysis: AnalysisApi }> = 
       },
     },
     status,
+  );
+
+  app.get(
+    '/similarity',
+    {
+      config: { access: 'library:editor' },
+      schema: {
+        tags: ['analysis'],
+        summary: 'Image similarity: photo contents with an image embedding so far (D16.4)',
+        response: { 200: z.object({ total: z.number().int(), done: z.number().int() }) },
+      },
+    },
+    () => analysis.similarity(),
   );
 
   app.put(

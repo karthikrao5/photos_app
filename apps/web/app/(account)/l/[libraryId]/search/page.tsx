@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
+import { isRanked, parseSearch } from '@photos/shared';
 import { FlatGrid } from '@/components/photos/flat-grid';
 import { useLibrary } from '@/lib/use-library';
 
@@ -27,7 +28,11 @@ function SearchResults() {
           </li>
           <li>
             <code>date:2024</code> <code>date:2024-06</code> <code>date:2024-01..2024-03</code>{' '}
-            <code>camera:iphone</code> <code>place:kyoto</code>
+            <code>camera:iphone</code> <code>place:kyoto</code> <code>category:food</code>
+          </li>
+          <li>
+            Describe what a photo shows: <code>shows:&quot;dog on a beach&quot;</code> puts the best
+            matches first
           </li>
           <li>
             Put <code>-</code> in front to exclude: <code>-tag:screenshot</code>
@@ -39,7 +44,8 @@ function SearchResults() {
     <FlatGrid
       key={q}
       query={{ view: 'search', q }}
-      title="Search"
+      // Description and More like this chips order by match (ADR-0016, D16.4, D16.5).
+      title={isRanked(parseSearch(q)) ? 'Best matches' : 'Search'}
       empty="No photos match."
       actions={({ total }) =>
         total > 0 && (

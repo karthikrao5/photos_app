@@ -2,6 +2,7 @@
 
 import type { GridItem, ItemDetail } from '@photos/shared';
 import { useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { viewerActionFor } from '@/lib/shortcuts';
 import { api } from '@/lib/browser-api';
@@ -176,6 +177,15 @@ export function Viewer({
             <button type="button" className="secondary" onClick={showOriginal}>
               View original
             </button>
+          )}
+          {item && (
+            <Link
+              className="button secondary"
+              href={lib.href(`/search?q=${encodeURIComponent(`similar:${item.id}`)}`)}
+              data-testid="more-like-this"
+            >
+              More like this
+            </Link>
           )}
           {item && !item.missing && (
             // Every member can download originals (ADR-0013, D13.1).

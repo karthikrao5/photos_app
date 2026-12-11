@@ -98,7 +98,8 @@ x-depends-on-db: &depends-on-db
 
 services:
   db:
-    image: postgres:18
+    # Postgres 18 with pgvector, for image and face similarity (ADR-0016; plan A4).
+    image: pgvector/pgvector:pg18
     profiles: [db]
     # Bulk edits rewrite thousands of rows at once; with the default 1 GB of WAL, Postgres
     # checkpointed every ~15 s during them and stalled edits for a second or more.

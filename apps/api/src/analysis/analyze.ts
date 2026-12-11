@@ -229,7 +229,7 @@ export async function startReanalysis(db: Db, boss: Boss): Promise<number> {
 
 /** Results of contents no file in the library has any more (after Forget). */
 export async function dropOrphanedAnalysis(db: Db): Promise<void> {
-  for (const t of ['analysis_tags', 'analysis_results'] as const) {
+  for (const t of ['analysis_tags', 'analysis_results', 'image_embeddings'] as const) {
     await db.execute(sql`
       delete from ${sql.identifier(t)} r
       where not exists (select 1 from files f where f.content_hash = r.content_hash)`);

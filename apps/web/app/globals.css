@@ -1918,3 +1918,10 @@ label.button.disabled {
   opacity: 0.6;
   margin-right: 0.35rem;
 }
+
+/* More like this (ADR-0016, D16.5) at the top of the detail panel. */
+.detail .more-like-this {
+  align-self: flex-start;
+  font-size: 0.85rem;
+  padding: 0.2rem 0.6rem;
+}

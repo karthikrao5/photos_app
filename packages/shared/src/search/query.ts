@@ -13,7 +13,14 @@ export type SearchFilter =
   | { kind: 'value'; field: ValueField; value: string; negate: boolean; raw: string }
   | { kind: 'flag'; flag: Flag; negate: boolean; raw: string }
   /** Local calendar dates, inclusive; either end may be open. */
-  | { kind: 'date'; from: string | null; to: string | null; negate: boolean; raw: string };
+  | { kind: 'date'; from: string | null; to: string | null; negate: boolean; raw: string }
+  /**
+   * Ranking chips (ADR-0016, D16.4, D16.5): they order results by how well photos match and
+   * don't narrow them. `shows:"dog on a beach"` is a description; `similar:<item id>` is
+   * More like this.
+   */
+  | { kind: 'shows'; text: string; negate: false; raw: string }
+  | { kind: 'similar'; itemId: string; negate: false; raw: string };
 
 export interface SearchTerm {
   value: string;
@@ -97,6 +104,8 @@ export function tokenize(input: string): Token[] {
   return out;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const pad = (v: number) => String(v).padStart(2, '0');
 const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
@@ -148,6 +157,19 @@ export function parseSearch(input: string): SearchQuery {
         // An empty value (`tag:` while typing) is neither a filter nor text.
         continue;
       }
+      if (t.key === 'shows') {
+        const text = t.value.trim();
+        if (text) filters.push({ kind: 'shows', text, negate: false, raw: t.raw });
+        continue;
+      }
+      if (t.key === 'similar') {
+        const id = t.value.trim().toLowerCase();
+        if (UUID.test(id)) {
+          filters.push({ kind: 'similar', itemId: id, negate: false, raw: t.raw });
+          continue;
+        }
+        if (!id) continue;
+      }
       if (t.key === 'date') {
         const d = parseDateValue(t.value);
         if (d) {
@@ -191,6 +213,10 @@ export function describeFilter(f: SearchFilter): string {
       return `${not}${f.field}: ${f.value}`;
     case 'flag':
       return `${not}${{ fav: 'favorites', rejected: 'rejected', inbox: 'in Inbox', missing: 'missing', undated: 'undated', location: 'has location' }[f.flag]}`;
+    case 'shows':
+      return `shows: ${f.text}`;
+    case 'similar':
+      return 'more like this photo';
     case 'date': {
       // Show the dates as typed ("2024", "2024-01..2024-03"), not their expanded bounds.
       const typed = f.raw.replace(/^-?date:/i, '').replace(/"/g, '');
@@ -200,6 +226,11 @@ export function describeFilter(f: SearchFilter): string {
       return a ? `${not}date: from ${a}` : `${not}date: until ${b}`;
     }
   }
+}
+
+/** Whether results are ordered by match instead of date ("Best matches"). */
+export function isRanked(q: SearchQuery): boolean {
+  return q.filters.some((f) => f.kind === 'shows' || f.kind === 'similar');
 }
 
 /** Whether a query asks for rejected items explicitly (then they're shown regardless of the switch). */

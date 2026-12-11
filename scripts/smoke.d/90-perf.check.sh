@@ -29,11 +29,17 @@ if [[ "${SMOKE_PERF:-}" == 1 ]]; then
   t2=$(date +%s.%N)
   wait_for "/api/libraries/$lib_b/library/stats" "d['items']==$n_b and d['thumbnails']['pending']==0" 900
   t3=$(date +%s.%N)
-  python3 - "$n_b" "$t0" "$t1" "$t2" "$t3" <<'PY' | tee "$WORK/throughput.txt"
+  # Analysis and image embeddings (ADR-0015, ADR-0016) finish before seeding: the seed's bulk
+  # writes would otherwise race the worker's updates of the same items.
+  wait_for "/api/libraries/$lib_b/similarity" "d['total']==$n_b and d['done']==d['total']" 900
+  wait_for "/api/libraries/$lib_b/analysis" "d['total']==$n_b and d['waiting']==0" 900
+  t4=$(date +%s.%N)
+  python3 - "$n_b" "$t0" "$t1" "$t2" "$t3" "$t4" <<'PY' | tee "$WORK/throughput.txt"
 import sys
-n, t0, t1, t2, t3 = int(sys.argv[1]), *map(float, sys.argv[2:])
+n, t0, t1, t2, t3, t4 = int(sys.argv[1]), *map(float, sys.argv[2:])
 print(f"  {n} photos: uploaded in {t1-t0:.1f} s ({n/(t1-t0):.1f}/s), all processed "
-      f"{t2-t0:.1f} s after the first byte, thumbnails done after {t3-t0:.1f} s")
+      f"{t2-t0:.1f} s after the first byte, thumbnails done after {t3-t0:.1f} s, "
+      f"analysis and image similarity after {t4-t0:.1f} s")
 PY
 
   step "Seeding 100,000 items in each library"

@@ -3,6 +3,9 @@ packages:
   - packages/*
 allowBuilds:
   esbuild: true
+  # CPU binaries are bundled; the script only downloads optional CUDA files.
+  onnxruntime-node: false
+  protobufjs: false
 minimumReleaseAgeExclude:
   - '@tanstack/query-core@5.108.7'
   - '@tanstack/react-query@5.108.7'

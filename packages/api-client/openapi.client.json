@@ -2171,6 +2171,44 @@
         }
       }
     },
+    "/api/similarity": {
+      "get": {
+        "summary": "Image similarity: photo contents with an image embedding so far (D16.4)",
+        "tags": [
+          "analysis"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "done": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "done"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/analysis/reanalyze": {
       "post": {
         "summary": "Analyze every photo again with the current model, in the background",

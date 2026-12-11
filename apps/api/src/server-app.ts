@@ -1,4 +1,6 @@
 import { Queues } from './jobs/queues.ts';
+import { createTextEmbedder, modelsDir } from './similarity/clip.ts';
+import { similarityProgress } from './similarity/embed.ts';
 import { buildApp } from './app.ts';
 import type { PgBoss } from 'pg-boss';
 import type pg from 'pg';
@@ -66,6 +68,7 @@ export async function buildServerApp(
     originals,
     blob,
     async () => (await getSettings(lib, config.TZ)).defaultTimeZone,
+    createTextEmbedder(modelsDir(config.MODELS_DIR)),
   );
   const invites = createInviteService(lib);
   const enqueueUpload = async (uploadId: string) =>
@@ -129,6 +132,7 @@ export async function buildServerApp(
       progress: () => analysisProgress(lib),
       setEnabled: (enabled) => setAnalysisEnabled(lib, boss, enabled),
       reanalyze: () => startReanalysis(lib, boss),
+      similarity: () => similarityProgress(lib),
     },
     browse,
     curation,

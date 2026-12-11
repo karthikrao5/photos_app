@@ -159,7 +159,8 @@ export async function refreshEffective(
         camera: [r.make, r.model].filter(Boolean).join(' ').toLowerCase() || null,
       };
     });
-    await db.execute(sql`
+    // Rows locked in id order, like every bulk update of items (analysis-text.ts).
+    const updated = await db.execute<{ id: string; moved: boolean }>(sql`
       update items i set
         eff_sort_at = v.sort_at,
         eff_local_date = v.local_date,
@@ -176,8 +177,13 @@ export async function refreshEffective(
         id uuid, sort_at timestamptz, local_date date, precision text, label text,
         range_start timestamptz, range_end timestamptz, lat float8, lon float8, place text,
         camera text)
-      where i.id = v.id`);
-    // The named place nearest the effective location (ADR-0016, D16.3).
-    await refreshItemPlaces(db, { itemIds: chunk });
+      where i.id = v.id
+      returning i.id, (old.eff_lat is distinct from new.eff_lat
+        or old.eff_lon is distinct from new.eff_lon
+        or old.eff_place is distinct from new.eff_place) as moved`);
+    // The named place nearest the effective location (ADR-0016, D16.3), for photos whose
+    // location changed: a date shift doesn't look places up again.
+    const moved = updated.rows.filter((r) => r.moved).map((r) => r.id);
+    if (moved.length) await refreshItemPlaces(db, { itemIds: moved });
   }
 }

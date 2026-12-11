@@ -19,6 +19,7 @@ import {
   timestamp,
   unique,
   uniqueIndex,
+  halfvec,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -440,9 +441,9 @@ export const items = pgTable(
       .where(sql`${t.rejected} and ${t.trashedAt} is null`),
     libraryKey('items', t),
     index('items_search_trgm_idx').using('gin', t.libraryId, sql`${t.searchText} gin_trgm_ops`),
-    index('items_analysis_trgm_idx').using('gin', t.libraryId, sql`${t.analysisText} gin_trgm_ops`),
-    index('items_analysis_categories_idx').using('gin', t.libraryId, t.analysisCategories),
-    index('items_place_key_trgm_idx').using('gin', t.libraryId, sql`${t.effPlaceKey} gin_trgm_ops`),
+    // analysis_text, analysis_categories and eff_place_key have no indexes: at 100k photos per
+    // library a scan answers their filters in under 100 ms, and every bulk edit would pay to
+    // maintain them (decisions log, chunk 23).
   ],
 );
 
@@ -1039,4 +1040,25 @@ export const places = pgTable(
     key: text().notNull(),
   },
   (t) => [index('places_point_idx').using('gist', t.point)],
+);
+
+/**
+ * What each photo content looks like to CLIP (ADR-0016, D16.4, D16.5): a normalized image
+ * embedding, computed on the server from the preview. Ranks description chips and More like
+ * this. Every photo gets one, whether or not analysis is on.
+ */
+export const imageEmbeddings = pgTable(
+  'image_embeddings',
+  {
+    libraryId: libraryId(),
+    contentHash: text().notNull(),
+    // Half precision: ranking 100k photos exactly is ~6x faster, with the same order.
+    embedding: halfvec({ dimensions: 512 }).notNull(),
+    model: text().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.libraryId, t.contentHash] }),
+    index('image_embeddings_hnsw_idx').using('hnsw', t.embedding.op('halfvec_cosine_ops')),
+  ],
 );

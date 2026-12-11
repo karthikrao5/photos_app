@@ -48,6 +48,13 @@ RUN curl -fsSLO ${GEONAMES_URL}/cities1000.zip \
  && test "$(grep -vc '^#' countryInfo.txt)" -gt 200 \
  && sha256sum *.txt
 
+# CLIP (MIT) for image similarity (ADR-0016, D16.4; plan A3): pinned revision and checksums.
+FROM base AS models
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+COPY apps/api/scripts/fetch-models.sh apps/api/scripts/clip-models.sha256 /scripts/
+RUN bash /scripts/fetch-models.sh /models
+
 FROM node:${NODE_VERSION}-trixie-slim AS api
 # pg_dump/pg_restore for backups (ADR-0007, D7.1), from the PostgreSQL apt repository so the
 # client is at least as new as the server (18).
@@ -73,6 +80,7 @@ COPY --from=api-build /out/node_modules ./node_modules
 COPY --from=api-build /repo/apps/api/dist ./dist
 COPY --from=api-build /repo/apps/api/drizzle ./drizzle
 COPY --from=geonames /geonames ./geonames
+COPY --from=models /models ./models
 # /photos is where the photos root is mounted read-only. Everything the app keeps is in the
 # database or object storage (ADR-0012, D12.5): the container runs with a read-only filesystem.
 RUN mkdir -p /photos

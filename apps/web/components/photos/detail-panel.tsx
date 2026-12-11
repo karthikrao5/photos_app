@@ -2,7 +2,9 @@
 
 import type { DateInput, ItemDetail, ItemHistoryResponse } from '@photos/shared';
 import { useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
 import { type ReactNode, useEffect, useState } from 'react';
+import { useLibrary } from '@/lib/use-library';
 import { api } from '@/lib/browser-api';
 import { formatDay } from '@/lib/dates';
 import { formatBytes, formatDateTime } from '@/lib/format';
@@ -125,6 +127,8 @@ function InlineText({
 
 /** Image info, curated fields, extracted metadata, files and history (ADR-0004, D4.4). */
 export function DetailPanel({ d }: { d: ItemDetail }) {
+  const lib = useLibrary();
+  const moreLikeThis = (id: string) => lib.href(`/search?q=${encodeURIComponent(`similar:${id}`)}`);
   const canEdit = useCanEdit();
   const { edit, undo } = useEdit();
   const [editing, setEditing] = useState<null | 'date' | 'timeZone' | 'location'>(null);
@@ -156,6 +160,10 @@ export function DetailPanel({ d }: { d: ItemDetail }) {
 
   return (
     <div className="detail" data-testid="detail-panel">
+      {/* More like this (ADR-0016, D16.5): a search ranked by look, open to more filters. */}
+      <Link className="button secondary small more-like-this" href={moreLikeThis(d.id)}>
+        More like this
+      </Link>
       {canEdit && (
         <div className="row tight detail-flags">
           <button

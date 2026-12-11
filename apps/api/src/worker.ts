@@ -27,6 +27,8 @@ import { originalStoreFor } from './storage/originals-config.ts';
 import { createModelClient } from './analysis/model-client.ts';
 import { queueNewPhoto, sweepAnalysis } from './analysis/analyze.ts';
 import { analyzePhoto } from './analysis/job.ts';
+import { createImageEmbedder, modelsDir } from './similarity/clip.ts';
+import { embedPhoto, queueEmbeddings, sweepEmbeddings } from './similarity/embed.ts';
 import { checkBackups, protectOriginals, recordProtection } from './backups/protection.ts';
 
 // Background worker: runs from the same image as the API with a different command, so it can
@@ -159,10 +161,32 @@ await boss.work<{ hash: string; libraryId: string }>(
   backlog,
   inLibraryScope(pool, async (job) => {
     await generateDerivatives(lib, originals, blob, job.data.hash);
-    // A new photo's preview exists: analyze it ahead of the backlog (ADR-0015, D15.4).
+    // A new photo's preview exists: analyze it ahead of the backlog (ADR-0015, D15.4), and
+    // embed it for image similarity (ADR-0016, D16.4).
     if (model) await queueNewPhoto(lib, boss, job.data.hash);
+    await queueEmbeddings(boss, [job.data.hash], 10);
   }),
 );
+
+// Image embeddings (ADR-0016, D16.4, D16.5): CLIP on the CPU, a few at a time.
+const embedder = createImageEmbedder(modelsDir(config.MODELS_DIR));
+await boss.work<{ hash: string; libraryId: string }>(
+  Queues.embed,
+  { localConcurrency: config.EMBED_CONCURRENCY, burstWhenReadyExceeds: 4 },
+  inLibraryScope(pool, async (job) => {
+    await embedPhoto(lib, blob, embedder, job.data.libraryId, job.data.hash);
+  }),
+);
+await boss.work(Queues.embedSweep, async () => {
+  for (const { id } of (
+    await admin.db.execute<{ id: string }>(sql`select id from libraries where status = 'approved'`)
+  ).rows) {
+    const n = await withLibrary(pool, id, null, () => sweepEmbeddings(lib, boss));
+    if (n) console.log(`queued image embeddings of ${n} photos in library ${id}`);
+  }
+});
+await boss.schedule(Queues.embedSweep, '17 * * * *');
+await boss.send(Queues.embedSweep, {});
 
 // Photo analysis (ADR-0015): one model request per photo, ANALYSIS_CONCURRENCY at a time.
 const ANALYSIS_RETRIES = 3;

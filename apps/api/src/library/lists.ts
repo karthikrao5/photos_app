@@ -1,6 +1,7 @@
 import { and, type SQL, sql } from 'drizzle-orm';
 import { items } from '../db/schema.ts';
-import { parseSearch, wantsRejected } from '@photos/shared';
+import { isRanked, parseSearch, type SearchQuery, wantsRejected } from '@photos/shared';
+import { vectorLiteral } from '../similarity/clip.ts';
 import { searchWhere } from './search.ts';
 import { visibleItems } from './visibility.ts';
 
@@ -45,8 +46,84 @@ export function listWhere(q: ListQuery): SQL {
   }
 }
 
+/**
+ * Text embeddings of a query's description chips (ADR-0016, D16.4), computed before the
+ * query runs. A chip without one ranks by text match alone.
+ */
+export type Ranking = Map<string, number[]>;
+
+/** The photo's image embedding (by its primary file's content). */
+const embeddingOf = (itemId: SQL) => sql`(select e.embedding from files f
+  join image_embeddings e on e.content_hash = f.content_hash
+  where f.id = (select i2.primary_file_id from items i2 where i2.id = ${itemId}))`;
+const ownEmbedding = sql`(select e.embedding from files f
+  join image_embeddings e on e.content_hash = f.content_hash
+  where f.id = ${items.primaryFileId})`;
+
+/**
+ * How well a photo matches a query's ranking chips (plan A12): per description chip,
+ * 0.7 × image similarity + 0.3 × text match over what analysis says; per More like this
+ * chip, image similarity to that photo. Null when the query has no ranking chips.
+ */
+export function rankScore(
+  query: SearchQuery,
+  ranking: Ranking = new Map(),
+  /** The photo's embedding; a join's column is much faster than this per-row lookup. */
+  own: SQL = ownEmbedding,
+): SQL | null {
+  const parts: SQL[] = [];
+  for (const f of query.filters) {
+    if (f.kind === 'shows') {
+      const text = sql`word_similarity(${f.text.toLowerCase()}, ${items.analysisText})`;
+      const v = ranking.get(f.text);
+      parts.push(
+        v
+          ? sql`(0.7 * coalesce(1 - (${own} <=> ${vectorLiteral(v)}::halfvec), 0) + 0.3 * ${text})`
+          : text,
+      );
+    } else if (f.kind === 'similar') {
+      parts.push(sql`coalesce(1 - (${own} <=> ${embeddingOf(sql`${f.itemId}::uuid`)}), 0)`);
+    }
+  }
+  return parts.length ? sql.join(parts, sql` + `) : null;
+}
+
+/**
+ * A ranked search's page of item ids, best first (ADR-0016, D16.4, D16.5): embeddings are
+ * joined in, not looked up per photo. Null when the query isn't ranked.
+ */
+export function rankedIds(
+  q: ListQuery,
+  ranking: Ranking | undefined,
+  offset: number,
+  limit: number,
+): SQL | null {
+  if (q.view !== 'search') return null;
+  const query = parseSearch(q.q);
+  if (!isRanked(query)) return null;
+  return sql`
+    select ${items.id} as id from ${items}
+    left join files rf on rf.id = ${items.primaryFileId}
+    left join image_embeddings re on re.content_hash = rf.content_hash
+    where ${listWhere(q)}
+    order by ${rankScore(query, ranking, sql`re.embedding`)} desc,
+      ${items.effSortAt} desc nulls last, ${items.id} desc
+    offset ${offset} limit ${limit}`;
+}
+
 /** Inbox in capture order (oldest first, D4.2); Trash most recently trashed first; albums custom. */
-export function listOrder(q: ListQuery): SQL[] {
+export function listOrder(q: ListQuery, ranking?: Ranking): SQL[] {
+  if (q.view === 'search') {
+    const query = parseSearch(q.q);
+    if (isRanked(query)) {
+      // "Best matches" (D16.4): by score, then the usual date order.
+      return [
+        sql`${rankScore(query, ranking)} desc`,
+        sql`${items.effSortAt} desc nulls last`,
+        sql`${items.id} desc`,
+      ];
+    }
+  }
   switch (q.view) {
     case 'trash':
       return [sql`${items.trashedAt} desc`, sql`${items.id} desc`];

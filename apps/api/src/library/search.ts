@@ -28,6 +28,12 @@ function filterSql(f: SearchFilter): SQL {
           return sql`${items.effLat} is not null`;
       }
     // falls through (exhaustive above)
+    case 'shows':
+      // Ranks, doesn't narrow (lists.ts, rankScore).
+      return sql`true`;
+    case 'similar':
+      // More like this never shows the photo itself (ADR-0016, D16.5).
+      return sql`${items.id} <> ${f.itemId}::uuid`;
     case 'date': {
       // Approximate dates match when their range overlaps the filter's (D3.3).
       const parts = [sql`${items.effLocalDate} is not null`];
@@ -40,11 +46,13 @@ function filterSql(f: SearchFilter): SQL {
       switch (f.field) {
         case 'tag':
           // Curated tags, and suggested tags that aren't hidden (ADR-0015, D15.3).
-          return sql`(exists (select 1 from item_tags j join tags t on t.id = j.tag_id
-              where j.item_id = ${items.id} and lower(t.name) = ${v.toLowerCase()})
-            or exists (select 1 from files f join analysis_tags s on s.content_hash = f.content_hash
-              where f.item_id = ${items.id} and f.role = 'primary'
-                and s.tag = ${v.toLowerCase()} and s.hidden_at is null))`;
+          // One IN over a union, not two ORed EXISTS: the planner can hash it (2×100k bench).
+          return sql`${items.id} in (
+              select j.item_id from item_tags j join tags t on t.id = j.tag_id
+              where lower(t.name) = ${v.toLowerCase()}
+              union all
+              select f.item_id from analysis_tags s join files f on f.content_hash = s.content_hash
+              where f.role = 'primary' and s.tag = ${v.toLowerCase()} and s.hidden_at is null)`;
         case 'person':
           return sql`exists (select 1 from item_people j join people p on p.id = j.person_id
             where j.item_id = ${items.id} and lower(p.name) = ${v.toLowerCase()})`;

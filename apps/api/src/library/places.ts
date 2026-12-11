@@ -203,15 +203,20 @@ export async function refreshItemPlaces(
         case when d <= ${REGION_KM} then region end as region,
         case when d <= ${REGION_KM} then country end as country
       from near
+    ), l as (
+      -- Locked in id order (see analysis-text.ts), so concurrent bulk updates don't deadlock.
+      select i.id from items i join v on v.id = i.id
+      where i.eff_city is distinct from v.city or i.eff_region is distinct from v.region
+        or i.eff_country is distinct from v.country
+        or i.eff_place_key is distinct from coalesce(fold_place(concat_ws(' ', i.eff_place, v.city, v.region, v.country)), '')
+      order by i.id
+      for update of i
     )
     update items i set
       eff_city = v.city, eff_region = v.region, eff_country = v.country,
       eff_place_key = coalesce(fold_place(concat_ws(' ', i.eff_place, v.city, v.region, v.country)), '')
-    from v
-    where i.id = v.id
-      and (i.eff_city is distinct from v.city or i.eff_region is distinct from v.region
-        or i.eff_country is distinct from v.country
-        or i.eff_place_key is distinct from coalesce(fold_place(concat_ws(' ', i.eff_place, v.city, v.region, v.country)), ''))`);
+    from v join l on l.id = v.id
+    where i.id = v.id`);
 }
 
 /** Where the place files are: PLACES_DIR, else bundled next to the app, else the dev copy. */

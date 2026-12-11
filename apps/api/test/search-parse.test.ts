@@ -1,5 +1,6 @@
 import {
   describeFilter,
+  isRanked,
   parseDateValue,
   parseSearch,
   quoteValue,
@@ -85,5 +86,25 @@ describe('search language (D5.4)', () => {
     expect(describeFilter(parseSearch('date:2020..').filters[0]!)).toBe('date: from 2020');
     expect(quoteValue('Japan 2024')).toBe('"Japan 2024"');
     expect(quoteValue('beach')).toBe('beach');
+  });
+});
+
+describe('ranking chips (ADR-0016, D16.4, D16.5)', () => {
+  const id = '0f8f8c2e-1d2b-4a5e-9c77-3b1f0a9d4e21';
+  it('parses shows: and similar:', () => {
+    const q = parseSearch(`shows:"dog on a beach" similar:${id.toUpperCase()} tag:x`);
+    expect(q.filters).toEqual([
+      { kind: 'shows', text: 'dog on a beach', negate: false, raw: 'shows:"dog on a beach"' },
+      { kind: 'similar', itemId: id, negate: false, raw: `similar:${id.toUpperCase()}` },
+      { kind: 'value', field: 'tag', value: 'x', negate: false, raw: 'tag:x' },
+    ]);
+    expect(isRanked(q)).toBe(true);
+    expect(isRanked(parseSearch('tag:x'))).toBe(false);
+  });
+  it('keeps a malformed similar: as text and ignores empty values', () => {
+    expect(parseSearch('similar:abc').terms).toEqual([
+      { value: 'similar:abc', negate: false, raw: 'similar:abc' },
+    ]);
+    expect(parseSearch('shows: similar:').filters).toEqual([]);
   });
 });

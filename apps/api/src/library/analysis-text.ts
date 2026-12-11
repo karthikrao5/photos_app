@@ -44,9 +44,15 @@ async function refreshWhere(db: Exec, where: ReturnType<typeof sql>) {
       from files f
       left join analysis_results r on r.content_hash = f.content_hash and r.status = 'done'
       where f.role = 'primary' and (${where})
-      order by f.item_id, r.content_hash nulls last)
+      order by f.item_id, r.content_hash nulls last),
+    -- Rows are locked in id order, as every bulk update of items does, so two of them
+    -- touching the same items wait for each other instead of deadlocking.
+    l as (
+      select i.id from items i join s on s.id = i.id
+      where i.analysis_text is distinct from s.text or i.analysis_categories is distinct from s.categories
+      order by i.id
+      for update of i)
     update items i set analysis_text = s.text, analysis_categories = s.categories
-    from s
-    where i.id = s.id
-      and (i.analysis_text is distinct from s.text or i.analysis_categories is distinct from s.categories)`);
+    from s join l on l.id = s.id
+    where i.id = s.id`);
 }

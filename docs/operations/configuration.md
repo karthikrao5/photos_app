@@ -58,6 +58,13 @@ Every setting, as an environment variable. With Docker Compose, put them in `.en
 | `SHARING_ENABLED` | `false` | api | Share invites and their viewer pages (ADR-0009, D9.3–D9.5) |
 | `WORKER_CONCURRENCY` | `4` | worker | Parallel hashing and thumbnail generation |
 
+## Image similarity (ADR-0016, D16.4)
+
+| Variable | Default | Containers | What it does |
+|---|---|---|---|
+| `MODELS_DIR` | `./models` (`/app/models` in the image) | api, worker | The CLIP model files (`clip/`). The image includes them |
+| `EMBED_CONCURRENCY` | `2` | worker | Image embeddings each worker makes at once (CPU) |
+
 ## Place names (ADR-0016, D16.3)
 
 | Variable | Default | Containers | What it does |

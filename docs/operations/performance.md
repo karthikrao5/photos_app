@@ -18,32 +18,40 @@ p95 over 20 runs (10 for each search, 5 for bulk edits), in library A at 100,242
 
 | Operation | Target | p50 | p95 |
 | --- | --- | --- | --- |
-| Timeline index (days and counts) | < 150 ms | 53 ms | 59 ms |
-| Timeline first page (~300 photos) | < 150 ms | 7 ms | 8 ms |
+| Timeline index (days and counts) | < 150 ms | 59 ms | 64 ms |
+| Timeline first page (~300 photos) | < 150 ms | 8 ms | 8 ms |
 | Timeline: jump to a month | < 150 ms | 8 ms | 15 ms |
-| Search `beach` | < 300 ms | 52 ms | 66 ms |
-| Search `tag:beach` | < 300 ms | 209 ms | 223 ms |
-| Search `person:Anna date:2019` | < 300 ms | 215 ms | 226 ms |
-| Search `album:"Album 3: christmas"` | < 300 ms | 209 ms | 221 ms |
-| Search `morning walk` | < 300 ms | 43 ms | 54 ms |
-| Search `camera:iphone has:location` | < 300 ms | 40 ms | 43 ms |
-| Search `folder:perf-seed/2020` | < 300 ms | 236 ms | 247 ms |
-| Search `fav -tag:work` | < 300 ms | 200 ms | 205 ms |
-| Search `lisbon` | < 300 ms | 44 ms | 50 ms |
-| Search `caption` | < 300 ms | 42 ms | 49 ms |
-| Counts (Inbox, Trash, rejected, missing) | < 50 ms | 15 ms | 17 ms |
-| Bulk edit: add a tag to 10,000 items | < 2 s | 1,183 ms | 1,388 ms |
-| Undo of that edit | < 2 s | 945 ms | 1,251 ms |
-| Bulk edit: favorite + date shift on 10,000 items | < 2 s | 1,634 ms | 1,652 ms |
-| Select all (~100,000) → add a tag | responsive UI (server guard < 15 s) | 11,104 ms | 12,464 ms |
+| Search `beach` | < 300 ms | 55 ms | 69 ms |
+| Search `tag:beach` | < 300 ms | 39 ms | 41 ms |
+| Search `person:Anna date:2019` | < 300 ms | 217 ms | 226 ms |
+| Search `album:"Album 3: christmas"` | < 300 ms | 209 ms | 218 ms |
+| Search `morning walk` | < 300 ms | 46 ms | 50 ms |
+| Search `camera:iphone has:location` | < 300 ms | 42 ms | 44 ms |
+| Search `folder:perf-seed/2020` | < 300 ms | 244 ms | 262 ms |
+| Search `fav -tag:work` | < 300 ms | 48 ms | 50 ms |
+| Search `lisbon` | < 300 ms | 48 ms | 58 ms |
+| Search `caption` | < 300 ms | 45 ms | 47 ms |
+| Search `place:lisbon` | < 300 ms | 277 ms | 285 ms |
+| Search `category:food` | < 300 ms | 102 ms | 109 ms |
+| Ranked `shows:"dog on a beach"` | < 500 ms | 131 ms | 147 ms |
+| Ranked `shows:"birthday cake" date:2019` | < 500 ms | 64 ms | 73 ms |
+| Ranked `similar:<photo>` (More like this) | < 500 ms | 87 ms | 96 ms |
+| Ranked `similar:<photo> tag:beach` | < 500 ms | 74 ms | 83 ms |
+| Ranking 100k distinct embeddings, exact (alone) | < 300 ms | 75 ms | 83 ms |
+| Counts (Inbox, Trash, rejected, missing) | < 50 ms | 16 ms | 17 ms |
+| Bulk edit: add a tag to 10,000 items | < 2 s | 1,218 ms | 1,242 ms |
+| Undo of that edit | < 2 s | 1,040 ms | 1,179 ms |
+| Bulk edit: favorite + date shift on 10,000 items | < 2 s | 1,705 ms | 1,714 ms |
+| Select all (~100,000) → add a tag | responsive UI (server guard < 15 s) | 13,577 ms | 14,062 ms |
 
-The tightest margins are the 10,000-item bulk edits (favorite plus a date shift, about 1.65 s against 2 s) and the filter searches (about 250 ms against 300 ms).
+The tightest margins are `place:lisbon` (about 285 ms against 300: it has no index, see below), the 10,000-item favorite plus date shift (about 1.7 s against 2 s), and the select-all server guard (about 14 s against 15).
 
 What the rows mean:
 
 - **Timeline index** is the day-by-day counts the web app lays out the whole timeline and scrubber from. **First page** is the first chunk of whole days (about 300 photos). **Jump to a month** loads a whole month, as the scrubber does.
 - **Search** returns the first 500 results and the total. Plain words use the trigram index on `search_text`. Filters on tags, people, albums and folders use `exists` subqueries; the camera is stored on each item.
 - **Counts** are the navigation badges (Inbox, Trash, rejected, missing), loaded on every page. Each has its own partial index.
+- **Ranked** searches (ADR-0016) order by how well photos match: the image embeddings (half precision, pgvector) are joined in and scored exactly, without an index. The seed's photos share a few contents, so the separate row times ranking 100k distinct embeddings.
 - **Bulk edit and undo** go through the edit service, which records every change for undo (D3.4), takes items out of the Inbox and refreshes search text.
 
 ## Select all, then a bulk action
@@ -82,5 +90,8 @@ Each check records two measures: long tasks reported by `PerformanceObserver`, a
 - **One UPDATE per edit:** every changed field (favorite, date, Inbox, …) is written in a single pass over the items, since each row rewrite pays for all of the table's indexes. Favorite plus a date shift on 10,000 items went from about 1.7 s to about 1.4 s.
 - **Thumbnails queued per upload, and burst fetching:** processing an upload once queued thumbnails with a pass over every photo in the library, and workers took one job per 2 s poll. Queuing only the new photo, and fetching continuously while jobs wait, took 1,000 uploads from 500 s to 34 s.
 - **Partial indexes for the badge counts:** from about 37 ms (one scan of every item) to about 4 ms in isolation (about 20 ms through the HTTP app).
+
+- **No indexes on analysis text, categories and place names:** each bulk edit rewrites every index on `items`; dropping these three saved about 150 ms on a 10,000-photo edit, and their filters still answer in under 300 ms by scanning.
+- **Ranked search by join, in half precision:** from about 1.1 s to 130 ms.
 
 Tried and dropped: a lower `fillfactor` on `items` (no measurable gain), and turning off the trigram index's pending list (slower edits).

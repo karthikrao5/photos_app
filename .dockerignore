@@ -7,3 +7,5 @@
 .env.*
 .dev-data
 docs
+apps/api/models
+apps/api/geonames

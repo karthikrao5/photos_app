@@ -12,6 +12,8 @@ export const Queues = {
   ingestUpload: 'ingest.upload',
   analysis: 'analysis.photo',
   analysisSweep: 'analysis.sweep',
+  embed: 'similarity.embed',
+  embedSweep: 'similarity.sweep',
 } as const;
 
 type QueueName = (typeof Queues)[keyof typeof Queues];
@@ -40,6 +42,9 @@ const queueOptions: Record<QueueName, Omit<Queue, 'name'>> = {
   // (ADR-0015, D15.4) and tried again only by re-analysis.
   [Queues.analysis]: { retryLimit: 3, retryDelay: 60, retryBackoff: true, expireInSeconds: 900 },
   [Queues.analysisSweep]: { policy: 'singleton', retryLimit: 0 },
+  // Image embeddings (ADR-0016, D16.4): local and cheap; a few retries for a passing failure.
+  [Queues.embed]: { retryLimit: 2, retryDelay: 30, expireInSeconds: 600 },
+  [Queues.embedSweep]: { policy: 'singleton', retryLimit: 0 },
 };
 
 export async function ensureQueues(boss: PgBoss): Promise<void> {

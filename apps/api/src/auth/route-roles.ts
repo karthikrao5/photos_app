@@ -73,6 +73,7 @@ export const ROUTE_ROLES: Record<string, RouteAccess> = {
   'GET /api/libraries/:libraryId/analysis': 'library:editor',
   'PUT /api/libraries/:libraryId/analysis': 'library:admin',
   'POST /api/libraries/:libraryId/analysis/reanalyze': 'library:admin',
+  'GET /api/libraries/:libraryId/similarity': 'library:editor',
   'POST /api/libraries/:libraryId/suggestions/accept': 'library:editor',
   'PUT /api/libraries/:libraryId/suggestions/hidden': 'library:editor',
   'GET /api/libraries/:libraryId/missing': 'library:viewer',

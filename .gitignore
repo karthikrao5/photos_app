@@ -16,3 +16,5 @@ apps/web/playwright-report/
 
 # Place data fetched for development (pnpm --filter @photos/api places:fetch)
 apps/api/geonames/
+# CLIP model files fetched for development (pnpm --filter @photos/api models:fetch)
+apps/api/models/

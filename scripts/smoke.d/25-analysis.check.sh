@@ -1,10 +1,16 @@
 # Photo analysis with the stand-in model service (ADR-0015, chunk 20). Sourced by smoke.sh.
 step "Every photo is analyzed in the background (D15.4)"
 wait_for "$L/analysis" "d['service'] and d['total']>0 and d['done']==d['total'] and d['waiting']==0" 180
-total=$(api "$BASE$L/analysis" | json "d['total']")
 sq() { "${DC[@]}" exec -T db psql -U photos -d photos -Atqc "$1"; }
-[[ $(sq "select count(*) from analysis_results where library_id = '$id' and status = 'done'") == "$total" ]] \
-  || fail "analysis results: $(sq "select status, count(*) from analysis_results group by 1")"
+# Photos uploaded by the browser tests may still be arriving: wait until the counts agree.
+for _ in $(seq 1 90); do
+  total=$(api "$BASE$L/analysis" | json "d['total']")
+  done_n=$(sq "select count(*) from analysis_results where library_id = '$id' and status = 'done'")
+  [[ $done_n == "$total" ]] && break
+  sleep 2
+done
+[[ $done_n == "$total" ]] \
+  || fail "analysis results: $(sq "select status, count(*) from analysis_results group by 1") (photos: $total)"
 [[ $(sq "select count(*) from analysis_tags where library_id = '$id' and tag = 'fixture'") == "$total" ]] \
   || fail "suggested tags missing"
 st=$(cli status)

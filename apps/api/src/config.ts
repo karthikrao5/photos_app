@@ -141,6 +141,16 @@ const Env = z.object({
     z.coerce.number().int().min(0).optional(),
   ),
   /**
+   * Where the CLIP model files are (ADR-0016, D16.4): models/clip, bundled in the image;
+   * `pnpm --filter @photos/api models:fetch` for development.
+   */
+  MODELS_DIR: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  /** Image embeddings made at once by each worker (CPU-bound). */
+  EMBED_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+  /**
    * Where the GeoNames place files are (ADR-0016, D16.3). Defaults to ./geonames: baked into
    * the API image; `pnpm --filter @photos/api places:fetch` for development.
    */

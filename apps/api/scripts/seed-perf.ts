@@ -15,6 +15,7 @@
  * scan while the seed is loaded (it would mark them missing). The duplicates report will show
  * the reused files as duplicates.
  */
+import { CLIP_MODEL } from '../src/similarity/clip.ts';
 import { generateNKeysBetween } from 'fractional-indexing';
 import { sql } from 'drizzle-orm';
 import { createDb, type Db } from '../src/db/client.ts';
@@ -114,6 +115,18 @@ const META_KEY = `${META_KEY_PREFIX}:${library.id}`;
 const t0 = Date.now();
 const log = (msg: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`);
 
+async function retryDeadlock<T>(fn: () => Promise<T>, tries = 5): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const code = (err as { code?: string; cause?: { code?: string } }).cause?.code;
+      if (code !== '40P01' || i >= tries) throw err;
+      log(`deadlock with the worker; retrying (${i})`);
+    }
+  }
+}
+
 async function removeSeed(db: Db) {
   const meta = (
     await db.execute<{ value: { tags: string[]; people: string[]; albums: string[] } }>(
@@ -132,6 +145,8 @@ async function removeSeed(db: Db) {
       and not exists (select 1 from item_people x where x.person_id = p.id)`);
   }
   await db.execute(sql`delete from folders where path = ${ROOT} or path like ${`${ROOT}/%`}`);
+  await db.execute(sql`delete from image_embeddings e
+    where not exists (select 1 from files f where f.content_hash = e.content_hash)`);
   await db.execute(sql`delete from app_meta where key = ${META_KEY}`);
   log(`removed ${r.rowCount ?? 0} seeded items`);
 }
@@ -189,6 +204,9 @@ async function seed(db: Db) {
       random() as r_undated, random() as r_inbox, random() as r_fav, random() as r_rej, random() as r_trash,
       random() as r_title, random() as r_approx, random() as r_gps, random() as r_place
     from generate_series(1, ${count}) n`);
+  // Temp tables have no statistics until analyzed: without them the inserts below can pick a
+  // nested loop and take minutes.
+  await db.execute(sql`analyze seed, seed_samples`);
   await db.execute(sql`alter table seed add primary key (n)`);
   log('drew random values');
 
@@ -317,18 +335,32 @@ async function seed(db: Db) {
   const ids = (await db.execute<{ item_id: string }>(sql`select item_id from seed`)).rows.map(
     (r) => r.item_id,
   );
-  await refreshEffective(db, ids, 'UTC');
+  // The worker may be updating the same items (seeded photos share 50 real files): a
+  // deadlock victim retries.
+  await retryDeadlock(() => refreshEffective(db, ids, 'UTC'));
   log('computed effective dates and places');
   for (let i = 0; i < ids.length; i += 10_000)
-    await refreshSearchText(db, ids.slice(i, i + 10_000));
+    await retryDeadlock(() => refreshSearchText(db, ids.slice(i, i + 10_000)));
   log('built search text');
+  // Image embeddings (ADR-0016, D16.4): random vectors, enough to time ranked searches.
+  for (let i = 0; i < ids.length; i += 10_000) {
+    await db.execute(sql`
+      insert into image_embeddings (content_hash, embedding, model)
+      select f.content_hash,
+        (select array_agg(random() - 0.5) from generate_series(1, 512) g where f.content_hash is not null)::halfvec,
+        ${CLIP_MODEL}
+      from files f
+      where f.item_id = any(${`{${ids.slice(i, i + 10_000).join(',')}}`}::uuid[]) and f.role = 'primary'
+      on conflict do nothing`);
+  }
+  log('seeded image embeddings');
   // Only the table owner can analyze: skipped quietly when that connection isn't configured.
   if (process.env.DATABASE_ADMIN_URL) {
     const admin = createDb(process.env.DATABASE_ADMIN_URL);
     await admin.db.execute(
       // Every table the seed writes: stale statistics on any of them (folders went from 3 rows to
       // 300) can make the first edits after seeding pick a nested loop and run 3x slower.
-      sql`analyze items, files, folders, extracted_metadata, tags, people, item_tags, item_people, albums, album_items`,
+      sql`analyze items, files, folders, extracted_metadata, tags, people, item_tags, item_people, albums, album_items, image_embeddings`,
     );
     await admin.pool.end();
   }

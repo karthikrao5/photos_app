@@ -19,7 +19,9 @@ import { COLUMN_FIELDS } from './edits.ts';
 import type { BlobStore } from '../storage/blob-store.ts';
 import { derivedKey, openImage } from './derive.ts';
 import type { FileRef, Originals } from './originals.ts';
-import { type ListQuery, listOrder, listWhere } from './lists.ts';
+import { parseSearch } from '@photos/shared';
+import { type ListQuery, listOrder, listWhere, type Ranking, rankedIds } from './lists.ts';
+import type { TextEmbedder } from '../similarity/clip.ts';
 import { type VisibilityOptions, visibleItems } from './visibility.ts';
 import { suggestionsFor } from './suggestions.ts';
 
@@ -68,7 +70,26 @@ export function createBrowseApi(
   originals: Originals,
   blob: BlobStore,
   defaultZone: () => Promise<string> = async () => 'UTC',
+  /** For description chips (ADR-0016, D16.4); without it they rank by text match alone. */
+  text?: TextEmbedder,
 ): BrowseApi {
+  /** Embeds a search's description chips; a failure leaves the chip to text match. */
+  async function ranking(q: ListQuery): Promise<Ranking | undefined> {
+    if (q.view !== 'search' || !text) return undefined;
+    const chips = parseSearch(q.q).filters.flatMap((f) => (f.kind === 'shows' ? [f.text] : []));
+    if (!chips.length) return undefined;
+    const r: Ranking = new Map();
+    await Promise.all(
+      chips.map(async (c) => {
+        try {
+          r.set(c, await text.embedText(c));
+        } catch {
+          // The model files are missing or broken: rank by text alone.
+        }
+      }),
+    );
+    return r;
+  }
   const gridSelect = {
     id: items.id,
     hash: files.contentHash,
@@ -358,13 +379,27 @@ export function createBrowseApi(
 
     async list(q, offset, limit) {
       const where = listWhere(q);
+      const rank = await ranking(q);
+      const ranked = rankedIds(q, rank, offset, limit);
       const [rows, [count]] = await parallel(
-        () =>
-          gridBase()
-            .where(where)
-            .orderBy(...listOrder(q))
-            .offset(offset)
-            .limit(limit),
+        async () => {
+          if (!ranked) {
+            return gridBase()
+              .where(where)
+              .orderBy(...listOrder(q, rank))
+              .offset(offset)
+              .limit(limit);
+          }
+          // Best matches: the ids in order, then their grid rows.
+          const ids = (await db.execute<{ id: string }>(ranked)).rows.map((r) => r.id);
+          if (!ids.length) return [];
+          const byId = new Map(
+            (await gridBase().where(sql`${items.id} = any(${`{${ids.join(',')}}`}::uuid[])`)).map(
+              (r) => [r.id, r],
+            ),
+          );
+          return ids.flatMap((id) => byId.get(id) ?? []);
+        },
         () =>
           db
             .select({ n: sql<number>`count(*)::int` })

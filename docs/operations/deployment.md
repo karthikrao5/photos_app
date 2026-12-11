@@ -25,7 +25,7 @@ Keep the `pgdata` and `storagedata` volumes on reliable disks.
 
 A virtual machine (or containers on a managed platform) with managed Postgres and an S3-compatible service. In `.env`:
 
-- **Postgres:** `COMPOSE_PROFILES` without `db`. `DATABASE_ADMIN_URL` is the managed database's owner; set `APP_DB_PASSWORD` so the migrate step creates the app's role, and `DATABASE_URL` to that role (`photos_app`). Ask for `sslmode=require` if your provider supports it. Set `max_wal_size` to about 4 GB.
+- **Postgres:** `COMPOSE_PROFILES` without `db`. `DATABASE_ADMIN_URL` is the managed database's owner; set `APP_DB_PASSWORD` so the migrate step creates the app's role, and `DATABASE_URL` to that role (`photos_app`). Ask for `sslmode=require` if your provider supports it. Set `max_wal_size` to about 4 GB. The database needs the **pgvector** extension (RDS, Cloud SQL, Azure, Neon and Supabase offer it); the migrate step creates it, so allow the owner to (on some providers, enable it in the console first).
 - **Object storage:** `COMPOSE_PROFILES` without `storage`, then:
 
   | Service | `S3_ENDPOINT` | `S3_REGION` | `S3_FORCE_PATH_STYLE` | `ORIGINALS_PROTECTION` |
